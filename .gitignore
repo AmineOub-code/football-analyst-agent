@@ -4,9 +4,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .env
-data/
-models/
-mlruns/
+/data/
+/models/
+/mlruns/
 mlflow.db
 reports/agent_eval.*
 web/node_modules/
