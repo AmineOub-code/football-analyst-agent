@@ -1,0 +1,41 @@
+# Lancement complet : docker compose up --build
+# Ouvre ensuite http://localhost:8000
+#
+# Par défaut, le LLM tourne en local avec Ollama (aucune donnée ne sort de la machine).
+# Pour utiliser une API à la place (Mistral, OpenAI...), renseigne FA_LLM_* dans un fichier .env
+# et lance seulement : docker compose up --build app
+
+services:
+  app:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      FA_LLM_BASE_URL: ${FA_LLM_BASE_URL:-http://ollama:11434/v1}
+      FA_LLM_MODEL: ${FA_LLM_MODEL:-qwen2.5:7b-instruct}
+      FA_LLM_API_KEY: ${FA_LLM_API_KEY:-ollama}
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    ports: ["11434:11434"]
+    volumes: [ollama:/root/.ollama]
+    restart: unless-stopped
+
+  # Télécharge le modèle une fois au premier lancement (≈ 4,7 Go pour qwen2.5:7b-instruct).
+  ollama-pull:
+    image: ollama/ollama:latest
+    depends_on: [ollama]
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["sh", "-c", "sleep 3 && ollama pull ${FA_LLM_MODEL:-qwen2.5:7b-instruct}"]
+    restart: "no"
+
+  # Supervision facultative : docker compose --profile monitoring up
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: [monitoring]
+    ports: ["9090:9090"]
+    volumes: [./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+
+volumes:
+  ollama:

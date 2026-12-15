@@ -1,0 +1,53 @@
+{
+  "selected_model": "logistic_regression",
+  "penalty_conversion": 0.721,
+  "cross_validation": {
+    "logistic_regression": {
+      "n_shots": 2942,
+      "goals": 327,
+      "log_loss": 0.2759,
+      "brier": 0.0797,
+      "roc_auc": 0.8139,
+      "ece": 0.0085,
+      "xg_total": 326.5
+    },
+    "gradient_boosting": {
+      "n_shots": 2942,
+      "goals": 327,
+      "log_loss": 0.2812,
+      "brier": 0.0807,
+      "roc_auc": 0.7978,
+      "ece": 0.0115,
+      "xg_total": 318.5
+    }
+  },
+  "test_euro_2024": {
+    "notre_modele": {
+      "n_shots": 1304,
+      "goals": 98,
+      "log_loss": 0.2378,
+      "brier": 0.0654,
+      "roc_auc": 0.7619,
+      "ece": 0.0194,
+      "xg_total": 117.2
+    },
+    "statsbomb_xg": {
+      "n_shots": 1304,
+      "goals": 98,
+      "log_loss": 0.2251,
+      "brier": 0.0615,
+      "roc_auc": 0.7867,
+      "ece": 0.0185,
+      "xg_total": 111.4
+    },
+    "taux_moyen_constant": {
+      "n_shots": 1304,
+      "goals": 98,
+      "log_loss": 0.2741,
+      "brier": 0.0708,
+      "roc_auc": 0.5,
+      "ece": 0.036,
+      "xg_total": 144.9
+    }
+  }
+}
