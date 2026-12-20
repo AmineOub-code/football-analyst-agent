@@ -27,7 +27,7 @@ Ligue 1 2021/22 et 2022/23 (l'ère Messi, Mbappé, Neymar), la Coupe du monde 20
 | Back-end | FastAPI, streaming SSE des étapes de l'agent, métriques **Prometheus** (latence, tokens, outils, taux de vérification), logs JSON |
 | Front-end | React + TypeScript (Vite) : chat, détail des étapes, carte des tirs en SVG, simulateur de xG cliquable |
 | Évaluation | 20 questions de référence dont les réponses attendues sont recalculées en SQL : exactitude, choix des outils, latence, tokens |
-| Industrialisation | Docker multi-étapes, Docker Compose (application + Ollama + Prometheus), CI GitHub Actions, 65 tests Python et 3 tests web |
+| Industrialisation | Docker multi-étapes, Docker Compose (application + Ollama + Prometheus), CI GitHub Actions, 67 tests Python et 3 tests web |
 | LLM au choix | Tout serveur compatible OpenAI : **Ollama ou vLLM en local** (données qui ne sortent pas de la machine), Mistral, OpenAI |
 
 ## Architecture
@@ -147,9 +147,9 @@ Les résultats dépendent du LLM choisi. Le rapport indique le modèle utilisé.
 make test
 ```
 
-Les 65 tests Python font tourner tout le pipeline sur un petit jeu de données synthétique au format StatsBomb :
+Les 67 tests Python font tourner tout le pipeline sur un petit jeu de données synthétique au format StatsBomb :
 construction de la base, contrôles qualité, entraînement, outils, graphe de l'agent (avec un faux LLM scripté),
-API, évaluation et serveur MCP. Ils tournent en quelques secondes, sans réseau ni GPU, et c'est ce que vérifie
+API, CLI, évaluation et serveur MCP. Ils tournent en quelques secondes, sans réseau ni GPU, et c'est ce que vérifie
 la CI.
 
 ## Structure
@@ -163,7 +163,7 @@ src/football_agent/
 ├── eval/        golden.yaml · run_eval.py
 └── mcp_server.py
 web/             React + TypeScript (Vite)
-tests/           65 tests, données synthétiques
+tests/           67 tests, données synthétiques
 ```
 
 ## Limites

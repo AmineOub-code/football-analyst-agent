@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
+
+from openai import APIConnectionError
 
 from football_agent.agent.graph import build_graph, stream_events
 from football_agent.agent.llm import get_llm
@@ -19,10 +22,25 @@ def main() -> None:
     parser.add_argument("--trace", action="store_true", help="affiche chaque étape de l'agent")
     args = parser.parse_args()
 
+    try:
+        _run(args.question, args.trace)
+    except FileNotFoundError as exc:  # base ou modèle xG absents
+        sys.exit(f"Erreur : {exc}")
+    except APIConnectionError:
+        llm = get_llm()
+        base_url = getattr(llm, "openai_api_base", None) or "?"
+        sys.exit(
+            f"Erreur : impossible de joindre le LLM ({base_url}).\n"
+            "Lancez Ollama (`ollama serve` puis `ollama pull qwen2.5:7b-instruct`) "
+            "ou configurez une API dans .env (voir .env.example)."
+        )
+
+
+def _run(question: str, trace: bool) -> None:
     graph = build_graph(Toolbox(FootballDB()), get_llm())
-    for event in stream_events(graph, args.question):
+    for event in stream_events(graph, question):
         data = event["data"]
-        if event["event"] == "step" and args.trace:
+        if event["event"] == "step" and trace:
             if data["type"] == "tool":
                 print(f"  → {data['name']}({json.dumps(data['args'], ensure_ascii=False)}) {data['latency_ms']} ms")
             elif data["type"] == "verify":
