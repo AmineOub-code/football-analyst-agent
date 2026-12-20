@@ -12,6 +12,9 @@ en français, et dont **chaque chiffre est vérifié contre les données** avant
 *Capture de l'interface sur les vraies données et les vrais outils ; le texte de la réponse vient ici du LLM de
 test du projet. Les résultats avec un vrai modèle sont mesurés par `make eval`.*
 
+**Essayer sans rien installer** : une [démo dans le navigateur](#démo-dans-le-navigateur) tourne hors ligne, avec les
+mêmes données, les mêmes outils et la même vérification des chiffres ; elle est aussi intégrée au portfolio.
+
 **Données** : 173 matchs StatsBomb Open Data, soit 653 817 événements et 4 366 tirs : les matchs du PSG en
 Ligue 1 2021/22 et 2022/23 (l'ère Messi, Mbappé, Neymar), la Coupe du monde 2022 et l'Euro 2024.
 
@@ -27,7 +30,7 @@ Ligue 1 2021/22 et 2022/23 (l'ère Messi, Mbappé, Neymar), la Coupe du monde 20
 | Back-end | FastAPI, streaming SSE des étapes de l'agent, métriques **Prometheus** (latence, tokens, outils, taux de vérification), logs JSON |
 | Front-end | React + TypeScript (Vite) : chat, détail des étapes, carte des tirs en SVG, simulateur de xG cliquable |
 | Évaluation | 20 questions de référence dont les réponses attendues sont recalculées en SQL : exactitude, choix des outils, latence, tokens |
-| Industrialisation | Docker multi-étapes, Docker Compose (application + Ollama + Prometheus), CI GitHub Actions, 67 tests Python et 3 tests web |
+| Industrialisation | Docker multi-étapes, Docker Compose (application + Ollama + Prometheus), CI GitHub Actions, 71 tests Python, 3 tests web et 32 tests de la démo navigateur |
 | LLM au choix | Tout serveur compatible OpenAI : **Ollama ou vLLM en local** (données qui ne sortent pas de la machine), Mistral, OpenAI |
 
 ## Architecture
@@ -128,6 +131,32 @@ Comme serveur MCP, par exemple dans Claude Desktop :
 { "mcpServers": { "football": { "command": "fa-mcp" } } }
 ```
 
+## Démo dans le navigateur
+
+Ouvrez [`demo/index.html`](demo/index.html) depuis un clone du dépôt : pas de serveur, pas de dépendance, pas de
+requête réseau. La même démo est intégrée au portfolio.
+
+- **Outils** : `player_stats`, `team_results`, `shot_map`, `predict_xg`, `find_entity` et `run_sql` sont
+  réimplémentés en JavaScript sur un export des vues DuckDB (`demo/football-agent-data.js`, 417 Ko). Un test de
+  parité exécute les mêmes appels en Python et en JavaScript et compare les résultats champ par champ.
+- **Routeur** : un routeur déterministe en français remplace le LLM. Il reconnaît les questions sur un joueur,
+  une comparaison de deux joueurs, une équipe (bilan, adversaire), une carte des tirs, un classement, un
+  comptage de tirs (tête, penaltys), le score d'une finale et le xG d'un tir. `run_sql` y est limité à cette
+  liste fermée de requêtes, dont la trace affiche le SQL équivalent. Les autres questions reçoivent un refus
+  explicite.
+- **Vérification** : portage de `verifier.py`, avec les mêmes règles (chiffres sourcés, déductions, années).
+- **Simulateur xG** : grille calculée avec le modèle servi (pas de 2 yards, 3 parties du corps, 0 à 2
+  défenseurs dans le cône, tir dans le jeu sans pression), interpolée au clic.
+
+Les 18 questions chiffrées de `golden.yaml` obtiennent la valeur attendue dans la démo, et les deux questions
+pièges sont refusées (tests `demo/tests/`).
+
+Régénérer l'export après `make all` :
+
+```bash
+make demo        # python -m football_agent.demo.export, puis tests Node
+```
+
 ## Évaluation de l'agent
 
 ```bash
@@ -147,10 +176,11 @@ Les résultats dépendent du LLM choisi. Le rapport indique le modèle utilisé.
 make test
 ```
 
-Les 67 tests Python font tourner tout le pipeline sur un petit jeu de données synthétique au format StatsBomb :
+Les 71 tests Python font tourner tout le pipeline sur un petit jeu de données synthétique au format StatsBomb :
 construction de la base, contrôles qualité, entraînement, outils, graphe de l'agent (avec un faux LLM scripté),
-API, CLI, évaluation et serveur MCP. Ils tournent en quelques secondes, sans réseau ni GPU, et c'est ce que vérifie
-la CI.
+API, CLI, évaluation, serveur MCP et export de la démo, avec la parité des outils Python et JavaScript. Ils
+tournent en quelques secondes, sans réseau ni GPU, et c'est ce que vérifie la CI. Les 32 tests de la démo
+navigateur (`node --test demo/tests/*.test.js`) tournent sur les vraies données exportées.
 
 ## Structure
 
@@ -161,9 +191,11 @@ src/football_agent/
 ├── agent/       tools.py · sql_guard.py · verifier.py · graph.py (LangGraph) · prompts.py · llm.py · cli.py
 ├── api/         main.py (FastAPI, SSE, Prometheus, interface)
 ├── eval/        golden.yaml · run_eval.py
+├── demo/        export.py (données de la démo navigateur)
 └── mcp_server.py
 web/             React + TypeScript (Vite)
-tests/           67 tests, données synthétiques
+demo/            démo hors ligne : index.html · football-agent.js · football-agent-data.js · tests/
+tests/           71 tests, données synthétiques
 ```
 
 ## Limites

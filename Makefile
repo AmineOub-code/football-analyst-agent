@@ -1,4 +1,4 @@
-.PHONY: install data train all test lint web dev api eval mcp docker clean
+.PHONY: install data train all test lint web dev api eval mcp docker clean demo
 
 PY ?= python
 
@@ -15,9 +15,14 @@ train:              ## Entraîne et évalue le modèle xG (rapport dans reports/
 
 all: data train     ## Données + modèle
 
-test:               ## Tests Python (données synthétiques, faux LLM) et web
+test:               ## Tests Python (données synthétiques, faux LLM), web et démo navigateur
 	$(PY) -m pytest
 	cd web && npm test
+	node --test demo/tests/*.test.js
+
+demo:               ## Exporte les données de la démo navigateur (demo/), puis la teste
+	$(PY) -m football_agent.demo.export
+	node --test demo/tests/*.test.js
 
 lint:
 	ruff check src tests && ruff format --check src tests

@@ -39,6 +39,17 @@ jobs:
       - run: npm run build
       - run: npm test
 
+  demo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Démo navigateur sur les vraies données exportées (demo/football-agent-data.js) : aucune dépendance.
+      - run: node --check demo/football-agent.js
+      - run: node --test demo/tests/*.test.js
+
   docker:
     runs-on: ubuntu-latest
     needs: [python, web]
