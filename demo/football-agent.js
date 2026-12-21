@@ -1025,12 +1025,17 @@
       runOffline(qtxt);
     }
 
-    function runOffline(qtxt) {
+    function runOffline(qtxt, isPreview) {
       const res = agent.ask(qtxt);
       answerEl.textContent = res.answer;
-      traceEl.textContent = res.steps.map(stepLine).join('\n') + '\nTotal : ' + res.latency_ms + ' ms, dans votre navigateur.';
+      // Exemple affiché au chargement : calculé hors ligne pour ne pas consommer le quota gratuit du LLM à chaque visite.
+      const previewNote = isPreview && endpoint
+        ? 'Exemple calculé hors ligne au chargement, sans appel au LLM. Posez une question ou cliquez sur un exemple : c\'est alors le LLM qui répond.\n'
+        : '';
+      traceEl.textContent = previewNote + res.steps.map(stepLine).join('\n') + '\nTotal : ' + res.latency_ms + ' ms, dans votre navigateur.';
       const v = res.verification;
-      verifEl.textContent = v.checked.length ? (v.ok ? 'Chiffres vérifiés : ' + v.checked.join(' · ') : 'Chiffres non sourcés : ' + v.unsupported.join(', ')) : 'Aucun chiffre à vérifier.';
+      verifEl.textContent = (isPreview && endpoint ? 'Exemple hors ligne · ' : '') +
+        (v.checked.length ? (v.ok ? 'Chiffres vérifiés : ' + v.checked.join(' · ') : 'Chiffres non sourcés : ' + v.unsupported.join(', ')) : 'Aucun chiffre à vérifier.');
       verifEl.className = 'fa-verif ' + (v.ok ? 'ok' : 'bad');
       if (res.shot_map) { lastMap = res.shot_map; setMode('map'); }
       else if (res.intent === 'xg') showXgShot(res.steps[1].args);
@@ -1038,7 +1043,7 @@
     form.addEventListener('submit', ev => { ev.preventDefault(); run(); });
     setMode('sim');
     input.value = SUGGESTIONS[0][1];
-    run();
+    runOffline(input.value.trim(), true);
   }
 
   function boot() { document.querySelectorAll('#fa-demo').forEach(initUI); }
