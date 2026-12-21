@@ -7,7 +7,11 @@
      puis rédige la réponse à partir des résultats ;
    - la vérification des chiffres est un portage de agent/verifier.py : chaque nombre de la réponse doit
      venir d'un résultat d'outil, d'une déduction simple, ou de la question.
-   Aucune requête réseau, aucune dépendance. La partie DOM ne s'active que si #fa-demo existe. */
+   Aucune requête réseau, aucune dépendance. La partie DOM ne s'active que si #fa-demo existe.
+
+   Mode IA (facultatif) : si le conteneur porte data-llm-endpoint (ex. /api/agent sur le portfolio), un vrai LLM
+   choisit les outils côté serveur (mêmes outils, mêmes données, même vérification) ; sinon, ou en cas d'échec,
+   la démo reste 100 % hors ligne. */
 (function (root) {
   'use strict';
 
@@ -899,6 +903,9 @@
     }
 
     function stepLine(st) {
+      if (st.type === 'gate') return '⊘ ' + st.note;
+      if (st.type === 'llm' && !st.router) return 'LLM (' + st.provider + ' · ' + st.model + ') ' + st.ms + ' ms → ' +
+        (st.tool_calls.length ? 'appelle ' + st.tool_calls.map(c => c.name).join(', ') : 'rédige la réponse');
       if (st.type === 'llm') return 'Routeur (remplace le LLM) → intention « ' + st.intent + ' » · ' + (st.tool_calls.length ? st.tool_calls.map(c => c.name).join(', ') : 'aucun outil');
       if (st.type === 'tool') return '→ ' + st.name + '(' + JSON.stringify(st.args) + ') ' + st.latency_ms + ' ms · ' + st.rows + ' ligne' + (st.rows > 1 ? 's' : '') +
         (st.error ? ' · erreur : ' + st.error : '') + (st.query ? '\n    SQL équivalent, calculé en JavaScript : ' + st.query : '');
@@ -906,9 +913,119 @@
         (st.unsupported.length ? ' · NON SOURCÉS : ' + st.unsupported.join(', ') : ' · tous sourcés');
     }
 
+    function showXgShot(a) {
+      sim = { x: a.x, y: a.y };
+      const b = rootEl.querySelector('input[name=fa-body][value="' + a.body_part + '"]'); if (b) b.checked = true;
+      const d = rootEl.querySelector('input[name=fa-def][value="' + a.defenders_in_cone + '"]'); if (d) d.checked = true;
+      setMode('sim');
+    }
+
+    // ---- mode IA facultatif (LLM derrière un point d'accès du même site, ex. /api/agent du portfolio)
+    const endpoint = rootEl.getAttribute('data-llm-endpoint');
+    const noteEl = $('.fa-note'), liveEl = rootEl.querySelector('.bench-head .live'), submitBtn = form.querySelector('button[type=submit]');
+    const OFFLINE_NOTE = noteEl ? noteEl.textContent : '', OFFLINE_LIVE = liveEl ? liveEl.textContent : '';
+    let agentMode = 'offline', llmOk = false, llmName = 'LLM', history = [], busy = false, btnLlm = null, btnOff = null, notice = null;
+    const REASONS = {
+      no_key: 'clé API du LLM non configurée', origin: 'origine refusée', rate_limit: 'trop de questions en une minute',
+      ip_daily_limit: 'quota du jour atteint pour votre connexion', daily_limit: 'quota du jour atteint pour le site',
+      timeout: "le LLM n'a pas répondu à temps", llm_rate_limit: 'le LLM est saturé', llm_error: 'erreur du LLM', network: 'serveur injoignable'
+    };
+    function setAgentMode(m) {
+      agentMode = m;
+      if (btnLlm) { btnLlm.setAttribute('aria-pressed', String(m === 'llm')); btnOff.setAttribute('aria-pressed', String(m === 'offline')); }
+      if (noteEl) noteEl.textContent = m === 'llm'
+        ? 'Mode IA : un vrai LLM (' + llmName + ') choisit les outils et leurs arguments ; les outils tournent sur le serveur avec les mêmes données StatsBomb, puis chaque chiffre de la réponse est vérifié. Sinon, l\'agent s\'abstient.'
+        : OFFLINE_NOTE;
+      if (liveEl) liveEl.textContent = m === 'llm' ? 'IA ' + llmName + ' · chiffres vérifiés' : OFFLINE_LIVE;
+    }
+    function setLlmAvailable(ok, why) {
+      llmOk = ok;
+      if (!btnLlm) return;
+      btnLlm.disabled = !ok;
+      btnLlm.title = ok ? '' : 'Mode IA indisponible' + (why ? ' (' + why + ')' : '');
+    }
+    function showNotice(text) { if (notice) { notice.textContent = text; notice.hidden = !text; } }
+    if (endpoint && typeof fetch === 'function') {
+      const bar = el('div', { class: 'fa-tabs fa-modebar', role: 'group', 'aria-label': "Mode de l'agent" });
+      btnLlm = el('button', { type: 'button' }, 'IA (LLM)');
+      btnOff = el('button', { type: 'button' }, 'Hors ligne (routeur)');
+      bar.appendChild(btnLlm); bar.appendChild(btnOff);
+      notice = el('p', { class: 'fa-note fa-notice', role: 'status' });
+      notice.hidden = true;
+      form.parentNode.insertBefore(bar, noteEl || form);
+      form.parentNode.insertBefore(notice, form);
+      btnLlm.addEventListener('click', () => { if (llmOk) { setAgentMode('llm'); showNotice(''); } });
+      btnOff.addEventListener('click', () => { setAgentMode('offline'); showNotice(''); });
+      setLlmAvailable(false, 'vérification en cours');
+      setAgentMode('offline');
+      fetch(endpoint, { method: 'GET', headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+        .then(r => (r.ok ? r.json() : null))
+        .then(j => {
+          if (j && j.ok) {
+            if (j.name) { llmName = String(j.name); btnLlm.textContent = 'IA (' + llmName + ')'; }
+            setLlmAvailable(true); setAgentMode('llm');
+          } else setLlmAvailable(false, 'non configuré');
+        })
+        .catch(() => setLlmAvailable(false, 'pas de serveur'));
+    }
+
+    function fallback(qtxt, reason, status) {
+      setAgentMode('offline');
+      if (reason === 'no_key' || reason === 'origin') setLlmAvailable(false, REASONS[reason]);
+      showNotice('Mode IA indisponible (' + (REASONS[reason] || reason || 'erreur') + (status ? ', code ' + status : '') + ') : réponse du routeur hors ligne.');
+      runOffline(qtxt);
+    }
+
+    function runLlm(qtxt) {
+      if (busy) return;
+      busy = true;
+      if (submitBtn) submitBtn.disabled = true;
+      showNotice('');
+      answerEl.textContent = "L'agent réfléchit : le LLM (" + llmName + ') choisit ses outils, puis la réponse est vérifiée…';
+      traceEl.textContent = '';
+      verifEl.textContent = '';
+      verifEl.className = 'fa-verif';
+      fetch(endpoint, {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ question: qtxt, history: history.slice(-2) })
+      })
+        .then(r => r.json().catch(() => ({ fallback: true, reason: 'llm_error', status: r.status })))
+        .then(j => {
+          if (!j || j.fallback || !j.mode) { fallback(qtxt, j && j.reason, j && j.status); return; }
+          answerEl.textContent = j.answer;
+          const t = j.trace || {}, tok = t.tokens ? (t.tokens.prompt || 0) + (t.tokens.completion || 0) : 0;
+          traceEl.textContent = (j.steps || []).map(stepLine).join('\n') + '\nTotal : ' + fr(t.ms || 0) + ' ms sur le serveur · ' +
+            fr(t.llmCalls || 0) + ' appel' + ((t.llmCalls || 0) > 1 ? 's' : '') + ' au LLM' + (tok ? ' · ' + fr(tok) + ' tokens' : '') + '.';
+          const v = j.verification;
+          if (j.status === 'answered' && v) {
+            verifEl.textContent = v.checked.length ? 'Réponse IA vérifiée · chiffres sourcés : ' + v.checked.join(' · ') : 'Réponse IA vérifiée · aucun chiffre à contrôler.';
+            verifEl.className = 'fa-verif ok';
+          } else if (j.status === 'refused') {
+            verifEl.textContent = 'Hors périmètre : aucun appel au LLM.';
+            verifEl.className = 'fa-verif';
+          } else {
+            verifEl.textContent = j.status === 'abstained'
+              ? 'Réponse retirée : chiffres non sourcés même après une reprise' + (v && v.unsupported && v.unsupported.length ? ' (' + v.unsupported.join(', ') + ')' : '') + '.'
+              : "Limite d'étapes atteinte.";
+            verifEl.className = 'fa-verif bad';
+          }
+          if (j.status === 'answered') { history.push({ question: qtxt, answer: j.answer }); history = history.slice(-2); }
+          if (j.shot_map) { lastMap = j.shot_map; setMode('map'); }
+          else if (j.xg_shot) showXgShot(j.xg_shot);
+        })
+        .catch(() => fallback(qtxt, 'network'))
+        .then(() => { busy = false; if (submitBtn) submitBtn.disabled = false; });
+    }
+
     function run() {
       const qtxt = input.value.trim();
       if (!qtxt) return;
+      if (endpoint && agentMode === 'llm' && llmOk) { runLlm(qtxt); return; }
+      runOffline(qtxt);
+    }
+
+    function runOffline(qtxt) {
       const res = agent.ask(qtxt);
       answerEl.textContent = res.answer;
       traceEl.textContent = res.steps.map(stepLine).join('\n') + '\nTotal : ' + res.latency_ms + ' ms, dans votre navigateur.';
@@ -916,13 +1033,7 @@
       verifEl.textContent = v.checked.length ? (v.ok ? 'Chiffres vérifiés : ' + v.checked.join(' · ') : 'Chiffres non sourcés : ' + v.unsupported.join(', ')) : 'Aucun chiffre à vérifier.';
       verifEl.className = 'fa-verif ' + (v.ok ? 'ok' : 'bad');
       if (res.shot_map) { lastMap = res.shot_map; setMode('map'); }
-      else if (res.intent === 'xg') {
-        const a = res.steps[1].args;
-        sim = { x: a.x, y: a.y };
-        const b = rootEl.querySelector('input[name=fa-body][value="' + a.body_part + '"]'); if (b) b.checked = true;
-        const d = rootEl.querySelector('input[name=fa-def][value="' + a.defenders_in_cone + '"]'); if (d) d.checked = true;
-        setMode('sim');
-      }
+      else if (res.intent === 'xg') showXgShot(res.steps[1].args);
     }
     form.addEventListener('submit', ev => { ev.preventDefault(); run(); });
     setMode('sim');

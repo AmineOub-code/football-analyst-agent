@@ -134,7 +134,11 @@ Comme serveur MCP, par exemple dans Claude Desktop :
 ## Démo dans le navigateur
 
 Ouvrez [`demo/index.html`](demo/index.html) depuis un clone du dépôt : pas de serveur, pas de dépendance, pas de
-requête réseau. La même démo est intégrée au portfolio.
+requête réseau. La même démo est intégrée au portfolio, avec en plus un **mode IA** : un vrai LLM (offre gratuite
+de Groq, avec repli sur d'autres fournisseurs) choisit les outils par appel de fonctions, dans une fonction serverless qui
+exécute ce même fichier JavaScript sur les mêmes données, puis la même vérification des chiffres s'applique (une
+reprise, sinon l'agent s'abstient). Le mode IA ne s'active que si le conteneur porte `data-llm-endpoint` : ouverte
+depuis un clone, la démo reste 100 % hors ligne.
 
 - **Outils** : `player_stats`, `team_results`, `shot_map`, `predict_xg`, `find_entity` et `run_sql` sont
   réimplémentés en JavaScript sur un export des vues DuckDB (`demo/football-agent-data.js`, 417 Ko). Un test de
