@@ -35,6 +35,10 @@ Valeurs de competition_label : 'Ligue 1 2021/2022', 'Ligue 1 2022/2023', 'Coupe 
 Noms d'équipes en anglais dans les données (ex. 'France', 'Morocco', 'Paris Saint-Germain').
 """
 
+UNREADABLE_FEEDBACK = """Ton dernier message était vide ou contenait un appel d'outil illisible. Recommence : \
+appelle un outil avec des arguments JSON valides (dans une requête SQL, guillemets simples pour les textes), ou \
+réponds en français."""
+
 VERIFY_FEEDBACK = """Vérification automatique : ces chiffres de ta réponse ne viennent d'aucun résultat d'outil : \
 {numbers}. Réécris ta réponse en n'utilisant que des chiffres présents dans les résultats d'outils \
 (appelle un outil si nécessaire). Ne mentionne pas cette vérification."""

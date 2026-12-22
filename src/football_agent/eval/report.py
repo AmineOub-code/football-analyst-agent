@@ -21,19 +21,19 @@ DEMO_ROWS = 8  # lignes de résultat affichées par la démo
 
 
 def merge(paths: list[Path]) -> list[dict[str, Any]]:
-    """Regroupe par modèle les fichiers produits par `fa-eval --shard`."""
-    runs: dict[str, dict[str, Any]] = {}
+    """Regroupe par jeu de questions et par modèle les fichiers produits par `fa-eval --shard`."""
+    runs: dict[tuple[str, str], dict[str, Any]] = {}
     for path in paths:
         for part in json.loads(path.read_text(encoding="utf-8")):
-            model = part["meta"]["model"]
-            run = runs.setdefault(model, {"meta": {**part["meta"], "machines": []}, "results": []})
+            key = (part["meta"].get("set", "golden"), part["meta"]["model"])
+            run = runs.setdefault(key, {"meta": {**part["meta"], "machines": []}, "results": []})
             for machine in part["meta"].get("machines") or [part["meta"]["machine"]]:
                 if machine not in run["meta"]["machines"]:
                     run["meta"]["machines"].append(machine)
             run["results"] += part["results"]
     for run in runs.values():
         run["results"].sort(key=lambda r: (r["expected"] == "refus", r["id"]))
-    return list(runs.values())
+    return [runs[k] for k in sorted(runs)]  # golden avant holdout
 
 
 def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
@@ -80,23 +80,9 @@ def _cell(value: Any) -> str:
     return " ".join(str(value).split()).replace("|", "\\|")
 
 
-def write_markdown(runs: list[dict[str, Any]], path: Path) -> Path:
+def _summary_tables(runs: list[dict[str, Any]]) -> list[str]:
     sums = [summarize(r["results"]) for r in runs]
-    out = [
-        "# Évaluation de l'agent avec un vrai LLM",
-        "",
-        "Rapport généré par `fa-eval`. Ne pas modifier à la main.",
-        "",
-    ]
-    for run in runs:
-        m = run["meta"]
-        machines = " ; ".join(m.get("machines") or [m["machine"]])
-        out.append(
-            f"- `{m['model']}`, température {m['temperature']}, {m['date']}, {machines}"
-            + (f", {m['server']}" if m.get("server") else "")
-            + (f", [exécution]({m['run_url']})" if m.get("run_url") else "")
-            + f", commit `{m['commit']}`"
-        )
+    out: list[str] = []
     head = ["Mesure"]
     for run in runs:
         head += [f"{run['meta']['model']}, sans contrôle", f"{run['meta']['model']}, avec contrôle"]
@@ -129,13 +115,41 @@ def write_markdown(runs: list[dict[str, Any]], path: Path) -> Path:
     row("Questions interrompues par une erreur", [s["errors"] for s in sums])
     row("Latence médiane / p95", [f"{s['latency_median_s']} s / {s['latency_p95_s']} s" for s in sums])
     row("Jetons moyens par question", [s["tokens_mean"] for s in sums])
+    return out
+
+
+SETS = {
+    "golden": "Jeu de référence (golden.yaml)",
+    "holdout": "Jeu réservé (holdout.yaml), jamais utilisé pour corriger l'agent",
+}
+
+
+def write_markdown(runs: list[dict[str, Any]], path: Path) -> Path:
+    out = [
+        "# Évaluation de l'agent avec un vrai LLM",
+        "",
+        "Rapport généré par `fa-eval`. Ne pas modifier à la main.",
+        "",
+    ]
+    for run in runs:
+        m = run["meta"]
+        machines = " ; ".join(m.get("machines") or [m["machine"]])
+        out.append(
+            f"- `{m['model']}`, {m.get('set', 'golden')}, température {m['temperature']}, {m['date']}, {machines}"
+            + (f", {m['server']}" if m.get("server") else "")
+            + (f", [exécution]({m['run_url']})" if m.get("run_url") else "")
+            + f", commit `{m['commit']}`"
+        )
+    for name, title in SETS.items():
+        if group := [r for r in runs if r["meta"].get("set", "golden") == name]:
+            out += ["", f"## {title}", *_summary_tables(group)]
     out += [
         "",
         "« Sans contrôle » : la première réponse du LLM. « Avec contrôle » : la réponse finale de la même exécution,",
         "après vérification des chiffres et reprise éventuelle.",
     ]
     for run in runs:
-        out += ["", f"## {run['meta']['model']}", ""]
+        out += ["", f"## Détail : {run['meta']['model']}, {run['meta'].get('set', 'golden')}", ""]
         out += ["| Question | Attendu | Sans contrôle | Avec contrôle | Signalée | Outils | Durée | Réponse finale |"]
         out += ["| --- " * 8 + "|"]
         for r in run["results"]:
@@ -163,6 +177,8 @@ def write_demo(runs: list[dict[str, Any]], path: Path, comments: dict[str, dict[
     """Toutes les exécutions, réussies ou non : la démo ne choisit pas ses questions."""
     data = {"runs": []}
     for run in runs:
+        if run["meta"].get("set", "golden") != "golden":
+            continue
         model, items = run["meta"]["model"], []
         for r in run["results"]:
             steps = [{**s, "result": _shorten(s["result"])} if s["type"] == "tool" else s for s in r["steps"]]
@@ -194,7 +210,13 @@ def main() -> None:
     write_markdown(runs, args.reports / "agent_eval.md")
     comments = yaml.safe_load(COMMENTS.read_text(encoding="utf-8")) if COMMENTS.exists() else {}
     write_demo(runs, args.demo, comments)
-    print(json.dumps({r["meta"]["model"]: summarize(r["results"]) for r in runs}, indent=1, ensure_ascii=False))
+    print(
+        json.dumps(
+            {f"{r['meta']['model']} {r['meta'].get('set')}": summarize(r["results"]) for r in runs},
+            indent=1,
+            ensure_ascii=False,
+        )
+    )
 
 
 if __name__ == "__main__":

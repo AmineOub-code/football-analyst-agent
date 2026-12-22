@@ -123,3 +123,24 @@ def test_totals_gaps_rankings_and_scores():
 def test_unknown_sql_alias_can_hold_any_statistic():
     assert verify_answer("28 buts de la tête.", [{"rows": [{"n": 28}]}]).ok
     assert not verify_answer("27 buts de la tête.", [{"rows": [{"n": 28}]}]).ok
+
+
+def test_true_numbers_refused_in_real_llm_answers():
+    """Phrases écrites par qwen2.5 pendant l'évaluation : la première version les refusait à tort."""
+    assert verify_answer("Le xG d'un penalty est de 0.721.", [{"xg": 0.721, "distance_yards": 12.0}]).ok
+    row = {"rows": [{"goals": 8, "xg_statsbomb": 4.23}]}
+    assert verify_answer("L'écart entre ses buts et son xG est de 8 - 4.23 = 3.77.", [row]).ok
+    assert not verify_answer("L'écart entre ses buts et son xG est de 8 - 4.23 = 3.87.", [row]).ok
+
+
+def test_no_goal_is_a_claim_of_zero():
+    """« Aucune donnée » n'est pas « zéro but »."""
+    absent = {"team": "Lyon", "matches": [], "note": "Aucune donnée pour ce filtre."}
+    for text in (
+        "Lyon n'a pas marqué de but contre Lens.",
+        "Le PSG n'a encaissé aucun but.",
+        "Aucun joueur n'a marqué de buts.",
+    ):
+        assert not verify_answer(text, [absent]).ok, text
+    assert verify_answer("Griezmann n'a marqué aucun but.", [{"rows": [{"goals": 0, "shots": 6}]}]).ok
+    assert verify_answer("Lyon n'a joué aucun match contre Lens dans les données.", [absent]).ok

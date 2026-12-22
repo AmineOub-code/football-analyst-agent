@@ -1,5 +1,7 @@
 """Outils de l'agent sur la base synthétique."""
 
+from football_agent.agent.tools import _unknown
+
 
 def test_find_player_tolerates_typos_and_accents(toolbox):
     assert toolbox.find_entity("mbape")["candidates"][0]["player"] == "Kylian Mbappé"
@@ -19,9 +21,12 @@ def test_player_stats_match_shots(toolbox):
     assert row["shots"] == shots["summary"]["shots"]
 
 
-def test_unknown_player_returns_candidates_not_a_guess(toolbox):
-    out = toolbox.player_stats("Zzyzx Qwerty")
-    assert "error" in out and out["candidates"]
+def test_unknown_player_is_absent_and_a_typo_returns_candidates(toolbox):
+    # Proposer des noms sans rapport faisait répondre le LLM sur un autre joueur.
+    for out in (toolbox.player_stats("Zzyzx Qwerty"), toolbox.find_entity("Zzyzx Qwerty")):
+        assert "pas dans les données" in out["error"] and "candidates" not in out
+    typo = _unknown("Mesi", [{"player": "Lionel Messi", "score": 78.0}, {"player": "Messias", "score": 60.0}])
+    assert [c["player"] for c in typo["candidates"]] == ["Lionel Messi"]
 
 
 def test_team_results_summary_is_consistent(toolbox):
@@ -61,4 +66,17 @@ def test_database_is_read_only(toolbox):
 
 def test_empty_results_explain_themselves(toolbox):
     assert "note" in toolbox.player_stats("Messi", "Euro 2024")
-    assert "note" in toolbox.shot_map(player="Messi", competition="Euro 2024")["summary"]
+    # Sans donnée, pas de bilan à zéro : le LLM en concluait « il n'a pas marqué ».
+    for out in (
+        toolbox.shot_map(player="Messi", competition="Euro 2024"),
+        toolbox.team_results("PSG", competition="Euro 2024"),
+    ):
+        assert "zéro" in out["note"] and "summary" not in out
+    assert "zéro" in toolbox.run_sql("SELECT goals FROM v_player_stats WHERE goals > 999")["note"]
+
+
+def test_errors_tell_the_llm_what_to_do_next(toolbox):
+    assert "run_sql" in toolbox.player_stats(None, "Euro 2024")["error"]
+    assert "Laisse-le vide" in toolbox.team_results("PSG", opponent="PSG")["error"]
+    wrong_column = "SELECT player FROM v_player_stats WHERE competition = 'Euro 2024'"
+    assert "competition_label" in toolbox.run_sql(wrong_column)["error"]  # colonnes proposées par DuckDB

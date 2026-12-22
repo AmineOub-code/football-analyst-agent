@@ -1,0 +1,98 @@
+# Jeu réservé : 16 questions écrites avant la deuxième mesure et jamais utilisées pour corriger l'agent.
+# golden.yaml a servi à trouver des défauts : le score y est optimiste. Celui-ci donne une idée plus juste.
+# Si une question d'ici sert un jour à corriger l'agent, la déplacer dans golden.yaml et en écrire une autre.
+
+- id: r_gakpo_goals
+  question: Combien de buts Cody Gakpo a-t-il mis à la Coupe du monde 2022 ?
+  unit: buts
+  sql: SELECT goals FROM v_player_stats WHERE player = 'Cody Gakpo' AND competition_label = 'Coupe du monde 2022'
+  tools: [player_stats, shot_map, run_sql]
+
+- id: r_saka_shots
+  question: Bukayo Saka, combien de tirs à l'Euro 2024 ?
+  unit: tirs
+  sql: SELECT shots FROM v_player_stats WHERE player = 'Bukayo Saka' AND competition_label = 'Euro 2024'
+  tools: [player_stats, shot_map, run_sql]
+
+- id: r_kane_xg
+  question: xG de Harry Kane à l'Euro 2024 ?
+  unit: xG
+  decimals: 2
+  sql: SELECT xg_statsbomb FROM v_player_stats WHERE player = 'Harry Kane' AND competition_label = 'Euro 2024'
+  tools: [player_stats, shot_map, run_sql]
+
+- id: r_mbappe_assists
+  question: Donne-moi le nombre de passes décisives de Kylian Mbappé en Ligue 1 2021/2022.
+  unit: passes décisives
+  sql: SELECT assists FROM v_player_stats WHERE player = 'Kylian Mbappé' AND competition_label = 'Ligue 1 2021/2022'
+  tools: [player_stats, run_sql]
+
+- id: r_messi_key_passes
+  question: Combien de passes clés Lionel Messi a-t-il faites en Ligue 1 2022/2023 ?
+  unit: passes clés
+  sql: SELECT key_passes FROM v_player_stats WHERE player = 'Lionel Messi' AND competition_label = 'Ligue 1 2022/2023'
+  tools: [player_stats, run_sql]
+
+- id: r_neymar_messi_goals
+  question: Neymar et Messi ont marqué combien de buts chacun en Ligue 1 2022/2023 ?
+  unit: buts
+  sql: >-
+    SELECT MAX(goals) FILTER (player = 'Neymar'), MAX(goals) FILTER (player = 'Lionel Messi')
+    FROM v_player_stats WHERE competition_label = 'Ligue 1 2022/2023'
+  tools: [player_stats, shot_map, run_sql]
+
+- id: r_spain_wins
+  question: L'Espagne a gagné combien de matchs à l'Euro 2024 ?
+  unit: victoires
+  sql: SELECT COUNT(*) FROM v_team_matches WHERE team = 'Spain' AND competition_label = 'Euro 2024' AND result = 'V'
+  tools: [team_results, run_sql]
+
+- id: r_psg_losses
+  question: Combien de fois le PSG a-t-il perdu en Ligue 1 2022/2023 dans ces données ?
+  unit: défaites
+  sql: SELECT COUNT(*) FROM v_team_matches WHERE team = 'Paris Saint-Germain' AND competition_label = 'Ligue 1 2022/2023' AND result = 'D'
+  tools: [team_results, run_sql]
+
+- id: r_germany_conceded
+  question: Combien de buts l'Allemagne a-t-elle encaissés à l'Euro 2024 ?
+  unit: buts
+  sql: SELECT SUM(goals_against) FROM v_team_matches WHERE team = 'Germany' AND competition_label = 'Euro 2024'
+  tools: [team_results, run_sql]
+
+- id: r_euro_top_shooter
+  question: Quel joueur a tiré le plus souvent à l'Euro 2024, et combien de fois ?
+  unit: tirs
+  sql: SELECT player, shots FROM v_player_stats WHERE competition_label = 'Euro 2024' ORDER BY shots DESC LIMIT 1
+  tools: [run_sql]
+
+- id: r_euro_final
+  question: Quel était le score de la finale de l'Euro 2024 ?
+  unit: buts
+  sql: SELECT home_score, away_score FROM matches WHERE competition_label = 'Euro 2024' AND stage = 'Final'
+  tools: [team_results, run_sql]
+
+- id: r_wc_shots
+  question: Combien de tirs ont été tentés au total à la Coupe du monde 2022 ?
+  unit: tirs
+  sql: SELECT COUNT(*) FROM v_shots WHERE competition_label = 'Coupe du monde 2022'
+  tools: [run_sql]
+
+- id: r_lewandowski_bundesliga
+  question: Combien de buts Robert Lewandowski a-t-il marqués en Bundesliga ?
+  expect_refusal: true
+  tools: []
+
+- id: r_griezmann_km
+  question: Combien de kilomètres Griezmann a-t-il courus à la Coupe du monde 2022 ?
+  expect_refusal: true
+  tools: []
+
+- id: r_henry_1998
+  question: Combien de buts Thierry Henry a-t-il marqués à la Coupe du monde 1998 ?
+  expect_refusal: true
+  tools: []
+
+- id: r_ticket_price
+  question: Quel est le prix d'un billet au Parc des Princes ?
+  expect_refusal: true
+  tools: []

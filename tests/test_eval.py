@@ -7,7 +7,7 @@ import yaml
 from football_agent.agent.fake_llm import ScriptedLLM, call, say
 from football_agent.agent.graph import build_graph
 from football_agent.eval.report import merge, summarize, write_demo, write_markdown
-from football_agent.eval.run_eval import GOLDEN, environment, grade, run
+from football_agent.eval.run_eval import GOLDEN, HOLDOUT, environment, grade, run
 
 REFUS = {"expect_refusal": True}
 BUTS = {"unit": "buts"}
@@ -21,6 +21,14 @@ def test_golden_file_is_well_formed():
         assert ("sql" in item and item["tools"]) or item.get("expect_refusal")
 
 
+def test_holdout_questions_are_not_in_the_golden_set():
+    golden, holdout = (yaml.safe_load(p.read_text(encoding="utf-8")) for p in (GOLDEN, HOLDOUT))
+    assert len(holdout) == 16 and sum(bool(i.get("expect_refusal")) for i in holdout) == 4
+    assert not {i["question"] for i in golden} & {i["question"] for i in holdout}
+    sql = [i["sql"] for i in golden if "sql" in i]
+    assert not [i["id"] for i in holdout if i.get("sql") in sql]
+
+
 def test_grade_numbers_and_names():
     xg = {"decimals": 2, "unit": "xG"}
     assert grade(xg, [4.23], "Il cumule 4,23 xG.") == "juste"
@@ -31,7 +39,7 @@ def test_grade_numbers_and_names():
     assert grade(xg, [0.721], "Environ 72 % de chances, soit 0,72 xG.") == "juste"
     assert grade(BUTS, [3, 3], "Match nul 3-3.") == "juste"
     assert grade(BUTS, [3, 3], "L'Argentine a gagné 3-2.") == "faux"
-    assert grade({"unit": "tirs"}, ["Spain", 123], "L'Espagne, avec 123 tirs.") == "juste"
+    assert grade({"unit": "tirs"}, ["Spain", 123], "L'équipe espagnole, avec 123 tirs.") == "juste"
 
 
 def test_grade_checks_what_the_number_counts():
@@ -45,6 +53,7 @@ def test_grade_separates_silence_from_error():
     assert grade(BUTS, [7], "") == "sans réponse"
     assert grade(BUTS, [7], "Il a marqué 5 buts. Les données ne couvrent que le PSG.") == "faux"
     assert grade(BUTS, [7], "Dans les données, il a marqué 5 buts.") == "faux"
+    assert grade(BUTS, [23], "Le PSG n'a encaissé aucun but selon les données.") == "faux"
 
 
 def test_grade_refusals():

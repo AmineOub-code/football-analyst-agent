@@ -154,9 +154,8 @@ class Toolbox:
             name: nom tel que l'utilisateur l'écrit (ex. "Mbappe", "PSG").
             kind: "player" ou "team".
         """
-        if kind == "team":
-            return {"query": name, "candidates": self.db.resolve_team(name)}
-        return {"query": name, "candidates": self.db.resolve_player(name)}
+        hits = self.db.resolve_team(name) if kind == "team" else self.db.resolve_player(name)
+        return {"query": name, "candidates": close} if (close := _close(hits)) else _absent(name)
 
     def player_stats(self, player: str, competition: str | None = None) -> dict[str, Any]:
         """Statistiques d'un joueur par compétition : matchs, minutes, buts, passes décisives, tirs,
@@ -167,9 +166,14 @@ class Toolbox:
             competition: "Ligue 1 2021/2022", "Ligue 1 2022/2023", "Coupe du monde 2022" ou "Euro 2024".
                 Vide = toutes les compétitions.
         """
+        if not player:
+            return {
+                "error": "player est obligatoire. Pour un classement ou un meilleur joueur, utilise run_sql : "
+                "SELECT player, goals FROM v_player_stats WHERE competition_label = '...' ORDER BY goals DESC LIMIT 1"
+            }
         best, hits = self._player(player)
         if best is None:
-            return {"error": "Joueur ambigu ou introuvable.", "candidates": hits}
+            return _unknown(player, hits)
         sql = "SELECT * EXCLUDE (player_id) FROM v_player_stats WHERE player_id = ?"
         params: list[Any] = [best["player_id"]]
         comp = _competition(competition)
@@ -192,7 +196,7 @@ class Toolbox:
         """
         name = self._team(team)
         if not name:
-            return {"error": "Équipe introuvable.", "candidates": self.db.resolve_team(team)}
+            return _unknown(team, self.db.resolve_team(team))
         sql = "SELECT * EXCLUDE (match_id) FROM v_team_matches WHERE team = ?"
         params: list[Any] = [name]
         comp = _competition(competition)
@@ -202,10 +206,14 @@ class Toolbox:
         if opponent:
             opp = self._team(opponent)
             if not opp:
-                return {"error": "Adversaire introuvable.", "candidates": self.db.resolve_team(opponent)}
+                return _unknown(opponent, self.db.resolve_team(opponent))
+            if opp == name:
+                return {"error": "opponent est l'équipe elle-même. Laisse-le vide pour tous ses adversaires."}
             sql += " AND opponent = ?"
             params.append(opp)
         df = self.db.df(sql + " ORDER BY match_date", params)
+        if df.empty:
+            return {"team": name, "competition": comp, "matches": [], "note": NO_DATA}
         summary = {
             "matches": int(len(df)),
             "wins": int((df["result"] == "V").sum()),
@@ -238,14 +246,14 @@ class Toolbox:
         if player:
             best, hits = self._player(player)
             if best is None:
-                return {"error": "Joueur ambigu ou introuvable.", "candidates": hits}
+                return _unknown(player, hits)
             where.append("player_id = ?")
             params.append(best["player_id"])
             title.append(best["player"])
         if team:
             name = self._team(team)
             if not name:
-                return {"error": "Équipe introuvable.", "candidates": self.db.resolve_team(team)}
+                return _unknown(team, self.db.resolve_team(team))
             where.append("team = ?")
             params.append(name)
             title.append(name)
@@ -258,7 +266,7 @@ class Toolbox:
         if opponent:
             opp = self._team(opponent)
             if not opp:
-                return {"error": "Adversaire introuvable.", "candidates": self.db.resolve_team(opponent)}
+                return _unknown(opponent, self.db.resolve_team(opponent))
             where.append("opponent = ?")
             params.append(opp)
             title.append(f"contre {opp}")
@@ -267,6 +275,9 @@ class Toolbox:
             " statsbomb_xg, xg_model FROM v_shots WHERE " + " AND ".join(where) + " ORDER BY match_date, minute",
             params,
         )
+        title_text = " · ".join(title + ([comp] if comp else []))
+        if df.empty:
+            return {"title": title_text, "shots": [], "note": NO_DATA}
         summary = {
             "shots": int(len(df)),
             "goals": int(df["is_goal"].sum()),
@@ -275,15 +286,11 @@ class Toolbox:
             "goals_minus_xg": round(float(df["is_goal"].sum() - df["statsbomb_xg"].sum()), 2),
             "headers": int((df["body_part"] == "Head").sum()),
             "penalties": int((df["shot_type"] == "Penalty").sum()),
-            "avg_distance_yards": (
-                round(float((((120 - df["x"]) ** 2 + (40 - df["y"]) ** 2) ** 0.5).mean()), 1) if len(df) else None
-            ),
+            "avg_distance_yards": round(float((((120 - df["x"]) ** 2 + (40 - df["y"]) ** 2) ** 0.5).mean()), 1),
         }
-        if df.empty:
-            summary["note"] = "Aucun tir trouvé pour ce filtre (joueur ou équipe absent de cette compétition ?)."
         return {
             **(_homonyms(hits) if player else {}),
-            "title": " · ".join(title + ([comp] if comp else [])),
+            "title": title_text,
             "summary": summary,
             "shots": _records(df),
             "_display": "shot_map",
@@ -363,7 +370,11 @@ class Toolbox:
         try:
             df = self.db.df(safe, timeout_s=self.settings.sql_timeout_s)
         except duckdb.Error as exc:
-            return {"error": f"Erreur SQL : {str(exc).splitlines()[0]}", "query": safe}
+            # DuckDB propose les colonnes proches (« Candidate bindings ») : c'est ce qui permet au LLM de se corriger.
+            detail = " ".join(str(exc).split("LINE 1")[0].split())
+            return {"error": f"Erreur SQL : {detail}", "query": safe}
+        if df.empty:
+            return {"query": safe, "rows": [], "note": NO_DATA}
         return {"query": safe, "columns": list(df.columns), "rows": _records(df), "row_count": int(len(df))}
 
     def as_dict(self) -> dict[str, Any]:
@@ -371,6 +382,29 @@ class Toolbox:
             name: getattr(self, name)
             for name in ("find_entity", "player_stats", "team_results", "shot_map", "predict_xg", "run_sql")
         }
+
+
+# « Aucune ligne » ne veut pas dire « zéro » : un bilan à 0 but faisait répondre « il n'a pas marqué » pour un joueur
+# ou un match absent des données.
+NO_DATA = (
+    "Aucune donnée pour ce filtre. Ne conclus pas à zéro : dis que les données ne couvrent pas la question, ou "
+    "corrige le filtre (competition_label vaut 'Ligue 1 2021/2022', 'Ligue 1 2022/2023', 'Coupe du monde 2022' "
+    "ou 'Euro 2024')."
+)
+MIN_CLOSE = 70  # sous ce score, les noms « proches » n'ont rien à voir (Haaland → Amallah)
+
+
+def _close(hits: list[dict]) -> list[dict]:
+    return [h for h in hits if h["score"] >= MIN_CLOSE]
+
+
+def _absent(name: str) -> dict[str, Any]:
+    return {"error": f"« {name} » n'est pas dans les données. Dis-le, sans proposer d'autre nom."}
+
+
+def _unknown(name: str, hits: list[dict]) -> dict[str, Any]:
+    close = _close(hits)
+    return {"error": f"« {name} » est ambigu ou mal orthographié.", "candidates": close} if close else _absent(name)
 
 
 def _homonyms(hits: list[dict]) -> dict[str, Any]:

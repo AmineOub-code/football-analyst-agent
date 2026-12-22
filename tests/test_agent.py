@@ -104,3 +104,17 @@ def test_history_is_passed_to_the_llm(toolbox):
     )
     contents = [m.content for m in llm.calls[0]]
     assert "Buts de Messi ?" in contents and "Et en 2023 ?" in contents
+
+
+def test_unreadable_message_is_not_an_answer(toolbox):
+    """Vu avec qwen2.5:7b : un appel d'outil au JSON illisible arrive comme un message vide."""
+    s = toolbox.team_results("PSG")["summary"]
+    script = [say(""), call("team_results", team="PSG"), say(f"{s['matches']} matchs.")]
+    llm, events, answer = run(toolbox, script)
+    assert answer["answer"] == f"{s['matches']} matchs." and answer["tools_used"] == ["team_results"]
+    assert "illisible" in llm.calls[1][-1].content
+
+
+def test_unreadable_messages_stop_after_two_repairs(toolbox):
+    llm, events, answer = run(toolbox, [say("")] * 3)
+    assert len(llm.calls) == 3 and "pas réussi" in answer["answer"]

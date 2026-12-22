@@ -34,14 +34,15 @@ from football_agent.config import get_settings
 from football_agent.data.quality import connect_readonly
 
 GOLDEN = Path(__file__).with_name("golden.yaml")
+HOLDOUT = Path(__file__).with_name("holdout.yaml")
 REFUSAL_RE = re.compile(
     r"(?:\bne |\bn')[^.]{0,80}\bdonnees|\bdonnees[^.]{0,60}(?:\bne |\bn')"  # « n'a joué aucun match dans les données »
     r"|(?:pas de|pas d'|aucune?) (?:donnee|information|match|resultat)|introuvable|pas (?:pu )?(?:trouver?|trouve)\b"
     r"|ne (?:trouve|peux|peut|sais|permet|dispose|figure|couvre|contien)|pas (?:disponible|acces|reussi|present)"
     r"|impossible|(?:uniquement|seulement) les matchs du"
 )
-# Les données nomment les équipes en anglais, l'agent répond en français.
-FRENCH_TEAMS = {"Argentina": "Argentine", "Spain": "Espagne"}
+# Les données nomment les équipes en anglais, l'agent répond en français (« l'Espagne », « l'équipe espagnole »).
+FRENCH_TEAMS = {"Argentina": "argentin", "Spain": "espagn"}
 
 
 def _norm(text: str) -> str:
@@ -106,7 +107,8 @@ def ask(graph, question: str) -> dict[str, Any]:
             messages += delta.get("messages", [])
             trace = delta.get("trace", [])
             if node == "agent":
-                steps.append({**trace[0], "content": str(delta["messages"][0].content or "")})
+                content = "" if "unreadable" in trace[0] else str(delta["messages"][0].content or "")
+                steps.append({**trace[0], "content": content})
             elif node == "tools":
                 for step, out in zip(trace, delta["tool_outputs"], strict=True):
                     steps.append({**step, "result": json.loads(compact_for_llm(out["result"]))})
@@ -193,6 +195,7 @@ def environment() -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Évalue l'agent sur golden.yaml")
+    parser.add_argument("--questions", type=Path, default=GOLDEN, help="golden.yaml ou holdout.yaml")
     parser.add_argument("--limit", type=int, default=None, help="seulement les N premières questions")
     parser.add_argument("--shard", default="1/1", help="i/n : une question sur n, à partir de la i-ème")
     parser.add_argument("--out", type=Path, default=None, help="fichier JSON (défaut : reports/agent_eval.json)")
@@ -202,10 +205,10 @@ def main() -> None:
 
     s = get_settings()
     i, n = map(int, args.shard.split("/"))
-    items = yaml.safe_load(GOLDEN.read_text(encoding="utf-8"))[: args.limit][i - 1 :: n]
+    items = yaml.safe_load(args.questions.read_text(encoding="utf-8"))[: args.limit][i - 1 :: n]
     out = args.out or s.reports_dir / "agent_eval.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    meta = environment()
+    meta = {**environment(), "set": args.questions.stem}
 
     def save(results: list[dict[str, Any]]) -> None:  # après chaque question : une coupure ne perd rien
         payload = [{"meta": meta, "results": results}]

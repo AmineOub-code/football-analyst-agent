@@ -20,8 +20,8 @@ test:               ## Tests Python (données synthétiques, faux LLM), web et d
 	cd web && npm test
 	node --test demo/tests/*.test.js
 
-demo:               ## Exporte les données de la démo navigateur (demo/), puis la teste
-	$(PY) -m football_agent.demo.export
+demo:               ## Refait le rapport et les données de la démo depuis reports/agent_eval.json, puis teste la démo
+	$(PY) -m football_agent.eval.report reports/agent_eval.json
 	node --test demo/tests/*.test.js
 
 lint:
@@ -39,7 +39,7 @@ dev:                ## API (8000) + interface en rechargement à chaud (5173)
 web-dev:
 	cd web && npm run dev
 
-eval:               ## Évalue l'agent avec le LLM configuré (reports/agent_eval.md)
+eval:               ## Évalue l'agent avec le LLM configuré (reports/agent_eval.json et .md)
 	$(PY) -m football_agent.eval.run_eval
 
 mcp:                ## Serveur MCP (stdio)

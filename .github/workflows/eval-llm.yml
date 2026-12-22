@@ -1,6 +1,6 @@
 name: Évaluation avec un vrai LLM
 
-# Pose les 40 questions de golden.yaml à l'agent, avec un modèle ouvert servi par Ollama sur la machine GitHub
+# Pose les 40 questions de golden.yaml, puis les 16 du jeu réservé holdout.yaml, à l'agent, avec un modèle ouvert servi par Ollama sur la machine GitHub
 # (4 cœurs, 16 Go, sans carte graphique). À la main : onglet Actions. Sur une branche v* : un commit dont le
 # message contient [eval-llm].
 on:
@@ -86,7 +86,11 @@ jobs:
           echo "FA_EVAL_SERVER=Ollama $(curl -sf localhost:11434/api/version | jq -r .version), $(curl -sf localhost:11434/api/show -d "{\"model\":\"$FA_LLM_MODEL\"}" | jq -r .details.quantization_level)" >> "$GITHUB_ENV"
       - name: Évaluer
         timeout-minutes: 50
-        run: fa-eval --shard ${{ matrix.shard }}/2 --out "resultats/${FA_LLM_MODEL//:/-}-${{ matrix.shard }}.json"
+        run: |
+          for jeu in golden holdout; do
+            fa-eval --questions src/football_agent/eval/$jeu.yaml --shard ${{ matrix.shard }}/2 \
+              --out "resultats/$jeu-${FA_LLM_MODEL//:/-}-${{ matrix.shard }}.json"
+          done
       - if: always()
         run: grep -iE "truncat|error" ollama.log | tail -n 20 || true
       - if: always()

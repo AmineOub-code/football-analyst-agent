@@ -10,7 +10,7 @@ ni aux minutes. Un nombre est accepté :
 
 Un nombre sans nature reconnue (« 12 mètres ») est cherché dans tous les champs. Les années, dates, saisons et
 « Ligue 1 » sont ignorées. Limites : le sujet de la phrase n'est pas contrôlé (les buts de Messi attribués à Mbappé
-passent si les deux sont dans les résultats), « un but » et « aucun but » non plus.
+passent si les deux sont dans les résultats), « un but » non plus. « Aucun but » vaut 0 et doit être dans les données.
 """
 
 from __future__ import annotations
@@ -55,11 +55,18 @@ NOUN = "|".join(f"(?P<k{i}>{words})" for i, (words, _) in enumerate(KINDS))
 AFTER_RE = re.compile(rf"[\s*]*(?:seuls? |autres )?(?:{NOUN})", re.I)
 BEFORE_RE = re.compile(rf"\b(?:{NOUN})[\s*]*(?::|=|(?:est|était) de|de)?[\s*+]*$", re.I)
 VERB_RE = re.compile(rf"\b(?=gagné|remporté|perdu|encaissé)(?:{NOUN})\s*$", re.I)  # « perdu 3 matchs » : 3 défaites
-SCORE_RE = re.compile(r"\s?[-–]\s?\d+(?![\d/])")  # « 3-1 »
+SCORE_RE = re.compile(r"\s?[-–]\s?\d+(?![\d/]|[.,]\d)")  # « 3-1 »
+OPERATOR_RE = re.compile(r"\s?[-−–+*/]\s\d")  # le nombre emporte parfois l'espace qui le suit
 BARE_RE = re.compile(r"[\s*]*(?:$|[).,;:!?(|]|(?:en|à|au|pour|contre|et|dont|face|chez)\b|marqué|encaissé)", re.I)
+XG_OF_RE = re.compile(r"\bxg (?:d'|de |du |des )[^.,;:]*$", re.I)  # « le xG d'un penalty est de 0,72 » : du xG
 SMALL_TALK_RE = re.compile(r"\s*(?:premi|derni|meilleur|joueur|équipe|compétition|saison)", re.I)
+# « N'a marqué aucun but », « n'a pas encaissé de but » : affirme 0. Pas pour les matchs : « aucun match dans les
+# données » est une bonne façon de dire qu'on ne sait pas.
+ZERO_RE = re.compile(rf"\b(?:aucune?|pas (?:\w+ )?de|aucune? \w+ n'(?:a|ont) \w+ de) (?:{NOUN})", re.I)
+NO_ZERO = {"xg", "matches"}
 COMPARE_RE = re.compile(r"écart|différence|de plus|de moins|devance|avance|retard", re.I)
 NEGATION_RE = re.compile(r"\b(?:pas|non|jamais|faux|inexact)\b", re.I)
+XG_KIND = next(i for i, (_, fields) in enumerate(KINDS) if "xg" in fields)
 WORDS = "deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize".split()  # noqa: SIM905
 WORD_VALUES = {w: float(i) for i, w in enumerate(WORDS, start=2)}
 TOKEN_RE = re.compile(rf"{NUMBER_RE.pattern}|\b(?:{'|'.join(WORDS)})\b", re.I)
@@ -121,18 +128,25 @@ def extract_claims(text: str, question: str = "") -> Iterator[Claim]:
         text = re.sub(r"^\s*\d+[.)]\s", "", text, flags=re.M)  # numéros d'une liste
     asked = _kind(re.search(rf"combien de (?:{NOUN})", question, re.I))
     for line in text.splitlines():
+        for m in ZERO_RE.finditer(line):
+            kind = _kind(m)
+            if kind is not None and not (KINDS[kind][1] & NO_ZERO):
+                yield Claim(m.group(0), 0.0, 0, False, kind, line)
         previous = asked  # « Messi 7, Giroud 4 » : un nombre nu garde la nature du précédent
         for m in TOKEN_RE.finditer(line):
             tok, rest, before = m.group(0).strip(), line[m.end() :], line[: m.start()]
-            is_score = SCORE_RE.match(rest) or re.search(r"\d\s?[-–]\s?$", before)
+            is_score = tok.isdigit() and (SCORE_RE.match(rest) or re.search(r"\d\s?[-–]\s?$", before))
             kind = None if is_score else _kind(VERB_RE.search(before)) or _kind(AFTER_RE.match(rest))
             if kind is None and tok.lower() in WORD_VALUES:
                 continue  # « ces deux joueurs » : pas une statistique
             value, decimals, pct = parse_number(tok)
             if value <= 3 and SMALL_TALK_RE.match(rest):
                 continue  # « les 3 meilleurs buteurs »
-            if kind is None and not is_score:
-                kind = _kind(BEFORE_RE.search(before))
+            operand = not is_score and (OPERATOR_RE.match(rest) or re.search(r"\d\s[-−–+*/]\s$", before))
+            if operand:  # « xG est de 8 - 4,23 » : 8 n'est pas du xG
+                kind = previous = None
+            elif kind is None and not is_score:
+                kind = XG_KIND if XG_OF_RE.search(before) else _kind(BEFORE_RE.search(before))
             if kind is None and not pct and 1900 <= value <= 2100 and value.is_integer():
                 continue  # une année
             if kind is None and not pct:

@@ -1,5 +1,7 @@
 """Graphe LangGraph de l'agent : agent ⇄ outils, puis vérification des chiffres.
 
+    Message vide ou appel d'outil illisible : le LLM recommence (2 fois max).
+
     question → [agent] → appels d'outils ? → [tools] → [agent] → ... → [verify]
                                                          ↑                     │
                                                          └── chiffres non sourcés (1 reprise max)
@@ -20,12 +22,13 @@ from langchain_core.tools import StructuredTool
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 
-from football_agent.agent.prompts import SYSTEM_PROMPT, VERIFY_FEEDBACK
+from football_agent.agent.prompts import SYSTEM_PROMPT, UNREADABLE_FEEDBACK, VERIFY_FEEDBACK
 from football_agent.agent.tools import Toolbox
 from football_agent.agent.verifier import Verification, verify_answer
 from football_agent.config import get_settings
 
 MAX_ROWS_FOR_LLM = 25
+MAX_REPAIRS = 2
 
 
 class ChatModel(Protocol):
@@ -40,6 +43,7 @@ class AgentState(TypedDict, total=False):
     trace: Annotated[list[dict[str, Any]], operator.add]
     steps: int
     retries: int
+    repairs: int
     verification: dict[str, Any] | None
 
 
@@ -88,7 +92,13 @@ def build_graph(toolbox: Toolbox, llm: ChatModel, max_steps: int | None = None):
             **_usage(msg),
             "tool_calls": [{"name": c["name"], "args": c["args"]} for c in msg.tool_calls],
         }
-        return {"messages": [msg], "steps": state.get("steps", 0) + 1, "trace": [step]}
+        update = {"messages": [msg], "steps": state.get("steps", 0) + 1, "trace": [step]}
+        if not msg.tool_calls and (msg.invalid_tool_calls or not str(msg.content).strip()):
+            # Appel d'outil au JSON illisible : le serveur rend un message vide. Il passait pour une réponse.
+            step["unreadable"] = "; ".join(str(c["args"]) for c in msg.invalid_tool_calls)
+            update["messages"] = [AIMessage(step["unreadable"] or "(vide)"), HumanMessage(UNREADABLE_FEEDBACK)]
+            update["repairs"] = state.get("repairs", 0) + 1
+        return update
 
     def tools(state: AgentState) -> dict[str, Any]:
         last = state["messages"][-1]
@@ -146,6 +156,8 @@ def build_graph(toolbox: Toolbox, llm: ChatModel, max_steps: int | None = None):
 
     def after_agent(state: AgentState) -> str:
         last = state["messages"][-1]
+        if isinstance(last, HumanMessage):  # message illisible
+            return "agent" if state["repairs"] <= MAX_REPAIRS and state["steps"] < max_steps else "give_up"
         if last.tool_calls:
             return "tools" if state["steps"] < max_steps else "give_up"
         return "verify"
@@ -159,7 +171,7 @@ def build_graph(toolbox: Toolbox, llm: ChatModel, max_steps: int | None = None):
     g.add_node("verify", verify)
     g.add_node("give_up", give_up)
     g.add_edge(START, "agent")
-    g.add_conditional_edges("agent", after_agent, ["tools", "verify", "give_up"])
+    g.add_conditional_edges("agent", after_agent, ["agent", "tools", "verify", "give_up"])
     g.add_edge("tools", "agent")
     g.add_conditional_edges("verify", after_verify, ["agent", END])
     g.add_edge("give_up", END)
@@ -178,6 +190,7 @@ def initial_state(question: str, history: list[dict[str, str]] | None = None) ->
         "trace": [],
         "steps": 0,
         "retries": 0,
+        "repairs": 0,
         "verification": None,
     }
 

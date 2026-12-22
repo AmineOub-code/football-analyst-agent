@@ -46,8 +46,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Démo navigateur sur les vraies données exportées (demo/football-agent-data.js) : aucune dépendance.
-      - run: node --check demo/football-agent.js
+      # Démo : rejeu des exécutions réelles publiées (demo/football-replay-data.js), sans dépendance.
+      - run: node --check demo/football-replay.js
       - run: node --test demo/tests/*.test.js
 
   docker:
