@@ -8,7 +8,6 @@ __pycache__/
 /models/
 /mlruns/
 mlflow.db
-reports/agent_eval.*
 web/node_modules/
 web/dist/
 web/*.tsbuildinfo
