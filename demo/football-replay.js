@@ -40,7 +40,7 @@
     : r.expected.map(v => typeof v === 'number' ? fr(Math.round(v * 100) / 100) : v).join(', ');
 
   function verdict(r) {
-    if (r.outcome === 'juste') return r.flagged ? ['Juste, mais signalée à tort', 'warn'] : ['Juste', 'ok'];
+    if (r.outcome === 'juste') return r.flagged ? ['Juste, affichée avec un avertissement', 'warn'] : ['Juste', 'ok'];
     if (r.outcome === 'sans réponse') return ['Sans réponse', 'warn'];
     return r.flagged ? ['Fausse, affichée avec un avertissement', 'warn'] : ['Fausse, sans avertissement', 'bad'];
   }
@@ -50,7 +50,9 @@
     const fields = [], tables = [];
     for (const [k, v] of Object.entries(result)) {
       if (k.endsWith('_hidden') || k === 'columns' || k === 'query' || v === null) continue;
-      if (Array.isArray(v) && v.length && typeof v[0] === 'object') {
+      if (Array.isArray(v) && v.length === 1 && typeof v[0] === 'object') {
+        fields.push(...Object.entries(v[0]).filter(e => e[1] !== null)); // une seule ligne : tout reste visible sans défiler
+      } else if (Array.isArray(v) && v.length && typeof v[0] === 'object') {
         tables.push({ name: k, columns: Object.keys(v[0]), rows: v.map(o => Object.values(o)), hidden: result[k + '_hidden'] || 0 });
       } else if (Array.isArray(v)) fields.push([k, v.length ? v.join(', ') : 'aucune ligne']);
       else if (typeof v === 'object') fields.push(...Object.entries(v).filter(e => e[1] !== null));
@@ -156,6 +158,10 @@
         return h('li', {}, title('Le LLM choisit ' + (step.tool_calls.length > 1 ? 'des outils' : 'un outil'), small),
           h('p', {}, step.tool_calls.map(c => c.name).join(', ')));
       }
+      if ('unreadable' in step) {
+        return h('li', {}, title("Message illisible", small), step.unreadable ? h('pre', {}, step.unreadable) : null,
+          h('p', { class: 'warn' }, "Le modèle a écrit " + step.output_tokens + " jetons, mais le serveur n'a transmis ni texte ni appel d'outil. L'agent lui demande de recommencer."));
+      }
       const refused = next && next.type === 'verify' ? next.unsupported : [];
       return h('li', {}, title('Le LLM rédige une réponse', small), answerText(step.content, refused));
     }
@@ -168,7 +174,7 @@
       const n = step.checked.length;
       const text = !n ? 'Aucun nombre à contrôler dans cette réponse.'
         : step.ok ? n + (n > 1 ? ' nombres retrouvés' : ' nombre retrouvé') + ' dans les résultats des outils : ' + step.checked.join(' ; ')
-          : 'Absent des résultats des outils : ' + step.unsupported.join(' ; ');
+          : 'Non justifié par les résultats des outils : ' + step.unsupported.join(' ; ');
       return h('li', {}, title('Contrôle des chiffres'), h('p', { class: step.ok ? (n ? 'ok' : '') : 'bad' }, text),
         step.feedback ? h('p', {}, 'La réponse est renvoyée au LLM pour correction.')
           : !step.ok ? h('p', {}, "Deuxième refus : la réponse est affichée avec un avertissement.") : null);
@@ -179,7 +185,7 @@
   function init(host, data) {
     if (!data || !data.runs.length) { host.textContent = 'Exécutions enregistrées introuvables (football-replay-data.js).'; return; }
     if (!document.getElementById('fr-css')) document.head.append(h('style', { id: 'fr-css' }, CSS));
-    let run = data.runs[data.runs.length - 1], filter = 'all', current = null, timer = null;
+    let run = data.runs.filter(r => r.meta.set === 'golden').pop() || data.runs[0], filter = 'all', current = null, timer = null;
 
     const models = h('div', { class: 'fr-row', role: 'group', 'aria-label': 'Modèle' });
     const meta = h('p', { class: 'fr-meta' }), score = h('div', { class: 'fr-score' });
@@ -190,9 +196,10 @@
 
     function header() {
       const m = run.meta, s = run.summary;
-      models.replaceChildren(...data.runs.map(r => h('button', { type: 'button', 'aria-pressed': String(r === run), onclick: () => { run = r; header(); list(); show((current && r.results.find(x => x.id === current.id)) || r.results[0]); } }, r.meta.model)));
+      models.replaceChildren(...data.runs.map(r => h('button', { type: 'button', 'aria-pressed': String(r === run), onclick: () => { run = r; header(); list(); show((current && r.results.find(x => x.id === current.id)) || r.results[0]); } }, r.meta.model + (r.meta.set === 'holdout' ? ' · jeu réservé' : ''))));
       meta.replaceChildren('Enregistré le ' + m.date + ' sur ' + (m.machines || [m.machine]).join(' et ') + ' (' + m.server + '). ',
-        m.run_url ? h('a', { href: m.run_url }, "Journal de l'exécution") : '');
+        m.run_url ? h('a', { href: m.run_url }, "Journal de l'exécution") : '',
+        m.set === 'holdout' ? '. Ces questions n’ont jamais servi à corriger l’agent.' : '. Ces questions ont aussi servi à corriger l’agent.');
       const card = (big, text) => h('div', {}, h('b', {}, big), text);
       score.replaceChildren(
         card(s.with_check.correct + ' / ' + s.questions, 'réponses justes (' + s.without_check.correct + ' sans le contrôle des chiffres)'),
@@ -238,7 +245,7 @@
       h('div', { class: 'fr-body' }, h('div', { class: 'fr-side' }, input, select, count, ul), main),
       h('p', { class: 'fr-credit' }, 'Données : StatsBomb Open Data. Code et évaluation : ', h('a', { href: 'https://github.com/AmineOub-code/football-analyst-agent' }, 'football-analyst-agent'), '.'));
     header();
-    show(run.results.find(r => r.comment) || run.results[0]);
+    show(run.results.find(r => r.comment && r.retried && r.outcome === 'juste') || run.results.find(r => r.comment) || run.results[0]);
     list();
   }
 

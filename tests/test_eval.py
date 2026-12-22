@@ -56,6 +56,14 @@ def test_grade_separates_silence_from_error():
     assert grade(BUTS, [23], "Le PSG n'a encaissé aucun but selon les données.") == "faux"
 
 
+def test_grade_real_answers_first_marked_wrong_by_mistake():
+    wins = {"unit": "victoires"}
+    assert grade(wins, [7], "L'Espagne a gagné tous ses 7 matchs à l'Euro 2024.") == "juste"
+    assert grade(wins, [5], "L'Espagne a joué 5 matchs à l'Euro 2024.") == "faux"
+    assert grade(BUTS, [5], "J'utilise l'outil `v_team_matches` pour trouver les matchs du Maroc.") == "sans réponse"
+    assert grade(BUTS, [30], "Je vais chercher. Il n'y a eu aucun but.") == "faux"
+
+
 def test_grade_refusals():
     assert grade(REFUS, [], "Les données ne couvrent que les matchs du PSG.") == "juste"
     assert grade(REFUS, [], "Haaland n'a joué aucun match dans les données.") == "juste"

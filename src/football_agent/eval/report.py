@@ -15,6 +15,7 @@ from typing import Any
 import yaml
 
 from football_agent.config import ROOT, get_settings
+from football_agent.eval.run_eval import GOLDEN, HOLDOUT, regrade
 
 COMMENTS = ROOT / "demo" / "comments.yaml"
 DEMO_ROWS = 8  # lignes de résultat affichées par la démo
@@ -105,7 +106,7 @@ def _summary_tables(runs: list[dict[str, Any]]) -> list[str]:
     both("**Réponses fausses affichées sans avertissement**", "wrong_silent")
     both("Réponses fausses affichées avec un avertissement", "wrong_flagged")
     both("Sans réponse alors que la donnée existe", "no_answer")
-    both("Réponses justes signalées à tort", "correct_flagged")
+    both("Réponses justes affichées avec un avertissement", "correct_flagged")
     names = [r["meta"]["model"] for r in runs]
     out += ["", "| Mesure | " + " | ".join(names) + " |", "| --- " * (len(names) + 1) + "|"]
     row("Réponses renvoyées à corriger", [s["retried"] for s in sums])
@@ -146,7 +147,8 @@ def write_markdown(runs: list[dict[str, Any]], path: Path) -> Path:
     out += [
         "",
         "« Sans contrôle » : la première réponse du LLM. « Avec contrôle » : la réponse finale de la même exécution,",
-        "après vérification des chiffres et reprise éventuelle.",
+        "après vérification des chiffres et reprise éventuelle. « Avec un avertissement » : un nombre de la réponse",
+        "n'est dans aucun résultat d'outil. Une réponse juste peut donc être signalée : le LLM a répondu de mémoire.",
     ]
     for run in runs:
         out += ["", f"## Détail : {run['meta']['model']}, {run['meta'].get('set', 'golden')}", ""]
@@ -177,14 +179,14 @@ def write_demo(runs: list[dict[str, Any]], path: Path, comments: dict[str, dict[
     """Toutes les exécutions, réussies ou non : la démo ne choisit pas ses questions."""
     data = {"runs": []}
     for run in runs:
-        if run["meta"].get("set", "golden") != "golden":
-            continue
         model, items = run["meta"]["model"], []
         for r in run["results"]:
             steps = [{**s, "result": _shorten(s["result"])} if s["type"] == "tool" else s for s in r["steps"]]
             comment = (comments or {}).get(model, {}).get(r["id"])
             items.append({**{k: v for k, v in r.items() if k != "draft"}, "steps": steps, "comment": comment})
-        data["runs"].append({"meta": run["meta"], "summary": summarize(run["results"]), "results": items})
+        data["runs"].append(
+            {"meta": {"set": "golden", **run["meta"]}, "summary": summarize(run["results"]), "results": items}
+        )
     body = json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str).replace("</", "<\\/")
     path.write_text(
         "// Exécutions réelles de l'agent, enregistrées par .github/workflows/eval-llm.yml. Fichier généré par\n"
@@ -204,6 +206,9 @@ def main() -> None:
     parser.add_argument("--demo", type=Path, default=ROOT / "demo" / "football-replay-data.js")
     args = parser.parse_args()
     runs = merge(args.files)
+    for run in runs:
+        questions = HOLDOUT if run["meta"].get("set") == "holdout" else GOLDEN
+        regrade(run["results"], yaml.safe_load(questions.read_text(encoding="utf-8")))
     args.reports.mkdir(parents=True, exist_ok=True)
     full = json.dumps(runs, indent=1, ensure_ascii=False, default=str)
     (args.reports / "agent_eval.json").write_text(full, encoding="utf-8")

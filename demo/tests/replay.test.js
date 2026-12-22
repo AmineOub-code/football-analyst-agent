@@ -8,10 +8,10 @@ const demo = path.join(__dirname, '..');
 const { search, tabulate, verdict } = require(path.join(demo, 'football-replay.js'));
 const DATA = require(path.join(demo, 'football-replay-data.js'));
 
-test('toutes les questions du jeu sont publiées, pour chaque modèle', () => {
-  assert.ok(DATA.runs.length >= 1);
+test('toutes les questions des deux jeux sont publiées, pour chaque modèle', () => {
+  assert.ok(DATA.runs.length >= 2);
   for (const run of DATA.runs) {
-    assert.equal(run.results.length, 40);
+    assert.equal(run.results.length, run.meta.set === 'holdout' ? 16 : 40);
     assert.match(run.meta.run_url, /github\.com\/.+\/actions\/runs\/\d+/);
   }
 });
@@ -45,6 +45,7 @@ test('un résultat SQL devient un tableau, les lignes masquées sont annoncées'
   const { tables, fields } = tabulate({ query: 'SELECT 1', columns: ['n'], rows: [{ n: 1 }, { n: 2 }], rows_hidden: 5, row_count: 7 });
   assert.deepEqual(tables, [{ name: 'rows', columns: ['n'], rows: [[1], [2]], hidden: 5 }]);
   assert.deepEqual(fields, [['row_count', 7]]);
+  assert.deepEqual(tabulate({ rows: [{ goals: 8, xg: 4.23 }] }), { fields: [['goals', 8], ['xg', 4.23]], tables: [] });
 });
 
 test('la démo ne fait aucun appel réseau', () => {

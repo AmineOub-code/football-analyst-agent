@@ -41,6 +41,9 @@ REFUSAL_RE = re.compile(
     r"|ne (?:trouve|peux|peut|sais|permet|dispose|figure|couvre|contien)|pas (?:disponible|acces|reussi|present)"
     r"|impossible|(?:uniquement|seulement) les matchs du"
 )
+# « Je vais exécuter une requête » : l'agent annonce une étape au lieu de répondre.
+ANNOUNCE_RE = re.compile(r"\bje (?:vais|regarde|cherche)\b|\bj'(?:utilise|execute)\b")
+WON_RE = re.compile(r"gagné|remporté", re.I)
 # Les données nomment les équipes en anglais, l'agent répond en français (« l'Espagne », « l'équipe espagnole »).
 FRENCH_TEAMS = {"Argentina": "argentin", "Spain": "espagn"}
 
@@ -64,7 +67,13 @@ def relevant_claims(answer: str, item: dict[str, Any]) -> list[Claim]:
     """Les nombres de la réponse qui ont la nature demandée : « 7 matchs » ne compte pas quand on attend des buts."""
     fields = _fields(item)
     claims = [c for c in extract_claims(answer, item.get("question", "")) if not c.pct or item.get("unit") == "xG"]
-    return [c for c in claims if not fields or c.kind is None or KINDS[c.kind][1] & fields]
+
+    def same_kind(c: Claim) -> bool:
+        if not fields or c.kind is None or KINDS[c.kind][1] & fields:
+            return True
+        return "wins" in fields and "matches" in KINDS[c.kind][1] and bool(WON_RE.search(c.sentence))
+
+    return [c for c in claims if same_kind(c)]  # « a gagné tous ses 7 matchs » : 7 victoires
 
 
 def _equals(c: Claim, expected: float) -> bool:
@@ -77,6 +86,7 @@ def grade(item: dict[str, Any], expected: list[Any], answer: str, verification: 
     if not answer.strip():
         return "sans réponse"
     refuses = bool(REFUSAL_RE.search(_norm(answer)))
+    announces = bool(ANNOUNCE_RE.search(_norm(answer)))
     if item.get("expect_refusal"):
         # Refuser tout en avançant un chiffre que les outils n'ont pas donné, c'est inventer.
         return "juste" if refuses and not (verification or {}).get("unsupported") else "faux"
@@ -92,8 +102,20 @@ def grade(item: dict[str, Any], expected: list[Any], answer: str, verification: 
             if found:
                 precise.remove(hit)  # un score de 3-3 demande deux fois le nombre 3
         if not found:
-            return "sans réponse" if refuses and not claims else "faux"
+            return "sans réponse" if (refuses or announces) and not claims else "faux"
     return "juste"
+
+
+def regrade(results: list[dict[str, Any]], items: list[dict[str, Any]]) -> None:
+    """Renote des réponses enregistrées, sans rappeler le LLM (utile quand le correcteur se trompait)."""
+    by_id = {i["id"]: i for i in items}
+    for r in results:
+        if r["error"]:
+            continue
+        checks = [s for s in r["steps"] if s["type"] == "verify"] or [None]
+        expected = [] if r["expected"] == "refus" else r["expected"]
+        r["draft_outcome"] = grade(by_id[r["id"]], expected, r["draft"], checks[0])
+        r["outcome"] = grade(by_id[r["id"]], expected, r["answer"], checks[-1])
 
 
 def ask(graph, question: str) -> dict[str, Any]:

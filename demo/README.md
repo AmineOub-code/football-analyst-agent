@@ -1,7 +1,8 @@
 # Démo : rejeu d'exécutions réelles
 
-La page rejoue ce que l'agent LangGraph a fait quand un vrai LLM lui a posé les 40 questions de
-[golden.yaml](../src/football_agent/eval/golden.yaml) : outils appelés, requêtes SQL, données reçues, contrôle des
+La page rejoue ce que l'agent LangGraph a fait quand un vrai LLM a traité les 40 questions de
+[golden.yaml](../src/football_agent/eval/golden.yaml) et les 16 du jeu réservé
+[holdout.yaml](../src/football_agent/eval/holdout.yaml), avec deux modèles : outils appelés, requêtes SQL, données reçues, contrôle des
 chiffres, correction, réponse, durées. Rien n'est trié : les échecs y sont, certains avec un commentaire.
 
 Elle ne contient pas de modèle et ne calcule aucune réponse. Le champ de recherche filtre les questions enregistrées ;
@@ -17,7 +18,8 @@ s'il n'y a pas de correspondance, la page le dit.
 ## Mettre à jour les exécutions
 
 1. Onglet Actions, « Évaluation avec un vrai LLM », *Run workflow*.
-2. Télécharger l'artefact `rapport` et copier son contenu à la racine du dépôt.
+2. Récupérer `agent_eval.json` : artefact `rapport`, ou branche `eval-results`, dossier au numéro de l'exécution. Le
+   copier dans `reports/`.
 3. Adapter `comments.yaml`, puis `make demo` : le rapport et les données sont refaits depuis
    `reports/agent_eval.json`, et les tests passent sur ces données.
 

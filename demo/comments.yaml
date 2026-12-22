@@ -1,0 +1,34 @@
+# Commentaires de la démo, écrits après lecture des exécutions : modèle → question → texte.
+qwen2.5:3b-instruct:
+  mbappe_euro_2020: >-
+    Échec non détecté. Les données ne contiennent pas l'Euro 2020 ; le modèle a cherché l'Euro 2024 et répondu dessus.
+    Le nombre est vrai et vient bien de l'outil, donc le contrôle l'accepte : il vérifie d'où vient un chiffre, pas s'il
+    répond à la question posée.
+  messi_wc_goals: >-
+    Échec visible. Le modèle n'appelle aucun outil et dit que Messi est absent, alors qu'un appel à player_stats
+    suffisait. Il n'invente rien, mais il ne sert à rien ici : c'est la limite du plus petit modèle.
+  mbappe_wc_goals_minus_xg: >-
+    Échec signalé. L'outil donne 4,23 xG, le modèle écrit 4,87 et calcule dessus. Le contrôle refuse les deux nombres ; la
+    correction n'aboutit pas, la réponse est donc affichée avec un avertissement.
+  hakimi_wc_minutes: >-
+    Comptée juste, car le nombre de minutes est exact. Mais l'outil indique le Maroc et le modèle écrit l'Algérie : ni le
+    contrôle ni la notation ne vérifient les mots, seulement les chiffres.
+qwen2.5:7b-instruct:
+  griezmann_wc_key_passes: >-
+    Le contrôle sert ici. Le modèle avait pris les 3 passes décisives pour des passes clés. Le nombre 3 n'est pas dans la
+    colonne des passes clés : la réponse lui est renvoyée, et il lit la bonne colonne.
+  euro_headers_goals: >-
+    Échec non détecté. La requête compte tous les tirs de la tête : il manque le filtre « but marqué ». 228 vient bien du
+    résultat, sous un nom choisi par le modèle (head_goals), donc le contrôle l'accepte. La bonne valeur est 18.
+  wc_final_shots: >-
+    Échec non détecté. La requête inverse l'équipe à domicile et l'équipe à l'extérieur, aucun match ne correspond et COUNT
+    renvoie 0. Le modèle en conclut qu'il n'y a eu aucun tir. Un compte à zéro peut vouloir dire « filtre faux ».
+  england_euro_goals: >-
+    Échec signalé. Le premier message arrive vide, puis le modèle répond de mémoire, sans outil. Aucun résultat ne contient
+    ce 3 : la réponse est affichée avec un avertissement.
+  r_griezmann_km: >-
+    Échec signalé. Les kilomètres ne sont pas dans les données ; le modèle divise les minutes par 60 et appelle le résultat
+    des kilomètres. Le contrôle refuse 9,77, à juste titre.
+  r_germany_conceded: >-
+    Réponse juste, avertissement justifié. L'appel d'outil a échoué et le modèle a répondu de mémoire. Le nombre est bon,
+    mais rien dans les données reçues ne le prouve.
