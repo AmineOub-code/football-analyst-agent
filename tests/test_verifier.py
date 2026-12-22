@@ -129,6 +129,7 @@ def test_true_numbers_refused_in_real_llm_answers():
     """Phrases écrites par qwen2.5 pendant l'évaluation : la première version les refusait à tort."""
     assert verify_answer("Le xG d'un penalty est de 0.721.", [{"xg": 0.721, "distance_yards": 12.0}]).ok
     row = {"rows": [{"goals": 8, "xg_statsbomb": 4.23}]}
+    assert verify_answer("Le total de xG de Mbappé à la Coupe du monde 2022 selon StatsBomb est de 4.23.", [row]).ok
     assert verify_answer("L'écart entre ses buts et son xG est de 8 - 4.23 = 3.77.", [row]).ok
     assert not verify_answer("L'écart entre ses buts et son xG est de 8 - 4.23 = 3.87.", [row]).ok
 

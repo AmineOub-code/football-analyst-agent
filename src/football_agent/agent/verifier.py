@@ -58,7 +58,9 @@ VERB_RE = re.compile(rf"\b(?=gagné|remporté|perdu|encaissé)(?:{NOUN})\s*$", r
 SCORE_RE = re.compile(r"\s?[-–]\s?\d+(?![\d/]|[.,]\d)")  # « 3-1 »
 OPERATOR_RE = re.compile(r"\s?[-−–+*/]\s\d")  # le nombre emporte parfois l'espace qui le suit
 BARE_RE = re.compile(r"[\s*]*(?:$|[).,;:!?(|]|(?:en|à|au|pour|contre|et|dont|face|chez)\b|marqué|encaissé)", re.I)
-XG_OF_RE = re.compile(r"\bxg (?:d'|de |du |des )[^.,;:]*$", re.I)  # « le xG d'un penalty est de 0,72 » : du xG
+XG_OF_RE = re.compile(
+    r"\bxg (?:d'|de |du |des )[^.,;:]*(?:est|était) (?:de )?[\s*]*$", re.I
+)  # « le xG d'un penalty est de 0,72 »
 SMALL_TALK_RE = re.compile(r"\s*(?:premi|derni|meilleur|joueur|équipe|compétition|saison)", re.I)
 # « N'a marqué aucun but », « n'a pas encaissé de but » : affirme 0. Pas pour les matchs : « aucun match dans les
 # données » est une bonne façon de dire qu'on ne sait pas.
