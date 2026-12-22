@@ -27,8 +27,9 @@ def merge(paths: list[Path]) -> list[dict[str, Any]]:
         for part in json.loads(path.read_text(encoding="utf-8")):
             model = part["meta"]["model"]
             run = runs.setdefault(model, {"meta": {**part["meta"], "machines": []}, "results": []})
-            if part["meta"]["machine"] not in run["meta"]["machines"]:
-                run["meta"]["machines"].append(part["meta"]["machine"])
+            for machine in part["meta"].get("machines") or [part["meta"]["machine"]]:
+                if machine not in run["meta"]["machines"]:
+                    run["meta"]["machines"].append(machine)
             run["results"] += part["results"]
     for run in runs.values():
         run["results"].sort(key=lambda r: (r["expected"] == "refus", r["id"]))

@@ -19,6 +19,8 @@ services:
     image: ollama/ollama:latest
     ports: ["11434:11434"]
     volumes: [ollama:/root/.ollama]
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "16384"  # sinon Ollama coupe sans prévenir un contexte trop long (outils, règles)
     restart: unless-stopped
 
   # Télécharge le modèle une fois au premier lancement (≈ 4,7 Go pour qwen2.5:7b-instruct).

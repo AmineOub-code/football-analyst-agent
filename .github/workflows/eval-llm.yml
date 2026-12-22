@@ -99,6 +99,8 @@ jobs:
     needs: eval
     if: always() && needs.eval.result != 'skipped'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # seulement pour la branche eval-results, ci-dessous
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -120,3 +122,20 @@ jobs:
           path: |
             reports/agent_eval.*
             demo/football-replay-data.js
+      # Les artefacts expirent : chaque exécution est aussi gardée sur la branche eval-results, jamais sur main.
+      - name: Garder les résultats sur la branche eval-results
+        env:
+          RUN: ${{ github.run_id }}
+        run: |
+          if git fetch -q --depth 1 origin eval-results; then
+            git worktree add -q -b eval-results /tmp/resultats FETCH_HEAD
+          else
+            git worktree add -q --orphan -b eval-results /tmp/resultats
+          fi
+          mkdir -p "/tmp/resultats/$RUN"
+          cp reports/agent_eval.json reports/agent_eval.md "/tmp/resultats/$RUN/"
+          cd /tmp/resultats
+          git add "$RUN"
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Évaluation $RUN"
+          git push -q origin eval-results
