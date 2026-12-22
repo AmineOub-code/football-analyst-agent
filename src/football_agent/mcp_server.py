@@ -18,6 +18,8 @@ try:  # SDK MCP 2.x
 except ImportError:  # SDK MCP 1.x
     from mcp.server.fastmcp import FastMCP as _Server
 
+HTTP_PORT = 8765  # 8000 est déjà pris par l'API
+
 INSTRUCTIONS = (
     "Outils d'analyse football sur les données StatsBomb Open Data : matchs du PSG en Ligue 1 2021-2023, "
     "Coupe du monde 2022 et Euro 2024. Statistiques de joueurs, résultats d'équipes, cartes des tirs, "
@@ -33,13 +35,21 @@ def create_server(toolbox: Toolbox | None = None):
     return server
 
 
+def run_http(server) -> None:
+    if hasattr(getattr(server, "settings", None), "port"):  # SDK MCP 1.x : le port est un réglage du serveur
+        server.settings.port = HTTP_PORT
+        server.run(transport="streamable-http")
+    else:  # SDK MCP 2.x : le port est un argument de run()
+        server.run(transport="streamable-http", port=HTTP_PORT)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Serveur MCP football-analyst")
     parser.add_argument("--http", action="store_true", help="transport streamable HTTP au lieu de stdio")
     args = parser.parse_args()
     server = create_server()
     if args.http:
-        server.run(transport="streamable-http")
+        run_http(server)
     else:
         server.run()
 
