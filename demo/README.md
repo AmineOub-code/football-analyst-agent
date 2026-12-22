@@ -36,6 +36,9 @@ Copier `football-replay.js` et `football-replay-data.js`, puis ajouter à l'endr
 - Couleurs : la démo reprend les variables CSS du site si elles existent (`--surface`, `--paper`, `--ink`, `--muted`,
   `--line`, `--accent`, `--accent-soft`, `--signal`, `--ok`, `--bad`, `--code-bg`, `--code-ink`, `--mono`), sinon des
   couleurs claires par défaut. Toutes les classes commencent par `fr-`.
+- Portfolio d'Amine : son chargeur (`js/site.js`) lit `data-scripts`. Une seule ligne suffit alors :
+  `<div id="fa-replay" data-scripts="js/football-replay-data.js js/football-replay.js"><p class="fa-answer">Chargement…</p></div>`
+- Politique de sécurité (CSP) : la démo ajoute une balise `<style>`, il faut donc `style-src 'unsafe-inline'`.
 - Chargement différé : charger les deux scripts plus tard fonctionne aussi. `FootballReplay.init(element, FA_REPLAY)`
   démarre la démo dans un autre élément.
 - Remplacement de l'ancienne démo : retirer le bloc `fa-demo:start` … `fa-demo:end`, `football-agent.js`,
