@@ -47,6 +47,20 @@ def test_invented_number_triggers_one_correction(toolbox):
     assert answer["answer"].endswith(f"{s['goals']} buts.") and answer["verification"]["ok"]
 
 
+def test_small_wrong_number_triggers_a_correction(toolbox):
+    goals = toolbox.player_stats("Messi", "Coupe du monde 2022")["rows"][0]["goals"]
+    wrong = next(n for n in (0, 1, 2, 3) if n != goals)
+    _, _, answer = run(
+        toolbox,
+        [
+            call("player_stats", player="Messi", competition="Coupe du monde 2022"),
+            say(f"Messi a marqué {wrong} buts."),
+            say(f"Messi a marqué {goals} buts."),
+        ],
+    )
+    assert answer["answer"] == f"Messi a marqué {goals} buts." and answer["verification"]["ok"]
+
+
 def test_still_unsupported_after_retry_is_reported_not_hidden(toolbox):
     _, _, answer = run(toolbox, [say("Il y a eu 987 buts."), say("Toujours 987 buts.")])
     assert answer["verification"]["ok"] is False

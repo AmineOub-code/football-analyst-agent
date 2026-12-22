@@ -10,10 +10,10 @@ en français, et dont **chaque chiffre est vérifié contre les données** avant
 ![Interface](docs/interface.png)
 
 *Capture de l'interface sur les vraies données et les vrais outils ; le texte de la réponse vient ici du LLM de
-test du projet. Les résultats avec un vrai modèle sont mesurés par `make eval`.*
+test du projet. Aucun score avec un vrai modèle n'est encore publié ici : `make eval` sert à le mesurer.*
 
 **Essayer sans rien installer** : une [démo dans le navigateur](#démo-dans-le-navigateur) tourne hors ligne, avec les
-mêmes données, les mêmes outils et la même vérification des chiffres ; elle est aussi intégrée au portfolio.
+mêmes données et les mêmes outils ; elle est aussi intégrée au portfolio.
 
 **Données** : 173 matchs StatsBomb Open Data, soit 653 817 événements et 4 366 tirs : les matchs du PSG en
 Ligue 1 2021/22 et 2022/23 (l'ère Messi, Mbappé, Neymar), la Coupe du monde 2022 et l'Euro 2024.
@@ -30,7 +30,7 @@ Ligue 1 2021/22 et 2022/23 (l'ère Messi, Mbappé, Neymar), la Coupe du monde 20
 | Back-end | FastAPI, streaming SSE des étapes de l'agent, métriques **Prometheus** (latence, tokens, outils, taux de vérification), logs JSON |
 | Front-end | React + TypeScript (Vite) : chat, détail des étapes, carte des tirs en SVG, simulateur de xG cliquable |
 | Évaluation | 20 questions de référence dont les réponses attendues sont recalculées en SQL : exactitude, choix des outils, latence, tokens |
-| Industrialisation | Docker multi-étapes, Docker Compose (application + Ollama + Prometheus), CI GitHub Actions, 71 tests Python, 3 tests web et 32 tests de la démo navigateur |
+| Industrialisation | Docker multi-étapes, Docker Compose (application + Ollama + Prometheus), CI GitHub Actions, 96 tests Python, 3 tests web et 32 tests de la démo navigateur |
 | LLM au choix | Tout serveur compatible OpenAI : **Ollama ou vLLM en local** (données qui ne sortent pas de la machine), Mistral, OpenAI |
 
 ## Architecture
@@ -80,16 +80,30 @@ recalculés à chaque `make train`.
 ## L'idée centrale : un agent qui n'invente pas de chiffres
 
 Un LLM peut écrire « Messi a marqué 9 buts » avec assurance. Ici, après chaque réponse, un nœud du graphe
-extrait tous les nombres du texte (« 13,87 », « 1 304 », « 25,8 % ») et vérifie que chacun :
+extrait les nombres du texte (« 13,87 », « 1 304 », « 25,8 % », « douze buts ») et regarde le mot voisin pour savoir
+à quel champ les comparer : « 8 buts » est cherché dans les buts, pas dans les tirs ni les minutes. Un nombre passe :
 
-1. figure dans un résultat d'outil, à l'arrondi de la réponse près ;
-2. ou se déduit de deux chiffres de synthèse par une différence, un ratio ou un pourcentage (8 − 4,23 = 3,77) ;
-3. ou figure déjà dans la question.
+1. s'il figure dans ce champ d'un résultat d'outil, à l'arrondi près, ou s'il en est le total sur plusieurs lignes ;
+2. ou s'il se déduit de deux chiffres d'une même ligne (8 − 4,23 = 3,77 ; 8 / 31 = 25,8 %), ou de deux valeurs du
+   même champ quand la phrase compare (« 3 buts de plus ») ;
+3. ou s'il figure dans la question, sauf s'il affirme une statistique : « Oui, 47 buts » reste vérifié.
 
 Les années et les saisons sont ignorées. Un chiffre non sourcé renvoie l'agent corriger sa réponse, une fois. Si
-le problème persiste, la réponse est affichée avec un avertissement visible plutôt que masquée. Les déductions
-ne portent que sur les chiffres de synthèse, pas sur les centaines de coordonnées d'une carte des tirs : sinon
-presque n'importe quel nombre finirait par « s'expliquer ». Ce cas est couvert par les tests.
+le problème persiste, la réponse est affichée avec un avertissement visible plutôt que masquée.
+
+**Ce que le vérificateur laisse passer.** La première version acceptait toujours 0, 1, 2 et 3, et cherchait chaque
+nombre dans tous les champs à la fois : « Mbappé a marqué 2 buts » passait, alors que la donnée dit 8. Mesure sur la
+vraie base avec `python -m football_agent.eval.verifier_bench` :
+
+| Mesure | Première version | Version actuelle |
+| --- | --- | --- |
+| « X a marqué N buts », tous les N faux de 0 à 12 (3 303 phrases) | 52 % acceptés | **0 %** |
+| Quatre phrases types, un nombre remplacé par une valeur proche (14 470) | 61 % acceptés | **6 %** |
+| Vrais nombres refusés à tort (3 025) | 0 % | 0 % |
+
+Sur des résultats à plusieurs lignes (équipes, classements), le taux restant est plus haut, 8 à 15 % sur mes essais :
+un nombre pris sur une autre ligne du même champ passe encore. Le vérificateur contrôle la nature du chiffre, pas le
+sujet de la phrase. Ces phrases viennent de gabarits, pas d'un vrai LLM.
 
 ## Démarrage
 
@@ -131,12 +145,14 @@ Comme serveur MCP, par exemple dans Claude Desktop :
 { "mcpServers": { "football": { "command": "fa-mcp" } } }
 ```
 
+`fa-mcp --http` sert les mêmes outils en HTTP sur `http://127.0.0.1:8765/mcp`.
+
 ## Démo dans le navigateur
 
 Ouvrez [`demo/index.html`](demo/index.html) depuis un clone du dépôt : pas de serveur, pas de dépendance, pas de
 requête réseau. La même démo est intégrée au portfolio, avec en plus un **mode IA** : un vrai LLM (offre gratuite
 de Groq, avec repli sur d'autres fournisseurs) choisit les outils par appel de fonctions, dans une fonction serverless qui
-exécute ce même fichier JavaScript sur les mêmes données, puis la même vérification des chiffres s'applique (une
+exécute ce même fichier JavaScript sur les mêmes données, puis la vérification des chiffres de la démo s'applique (une
 reprise, sinon l'agent s'abstient). Le mode IA ne s'active que si le conteneur porte `data-llm-endpoint` : ouverte
 depuis un clone, la démo reste 100 % hors ligne.
 
@@ -148,7 +164,8 @@ depuis un clone, la démo reste 100 % hors ligne.
   comptage de tirs (tête, penaltys), le score d'une finale et le xG d'un tir. `run_sql` y est limité à cette
   liste fermée de requêtes, dont la trace affiche le SQL équivalent. Les autres questions reçoivent un refus
   explicite.
-- **Vérification** : portage de `verifier.py`, avec les mêmes règles (chiffres sourcés, déductions, années).
+- **Vérification** : portage de la **première version** de `verifier.py`, plus permissive que l'actuelle (voir le
+  tableau ci-dessus). La nouvelle règle n'est pas encore portée en JavaScript.
 - **Simulateur xG** : grille calculée avec le modèle servi (pas de 2 yards, 3 parties du corps, 0 à 2
   défenseurs dans le cône, tir dans le jeu sans pression), interpolée au clic.
 
@@ -180,7 +197,7 @@ Les résultats dépendent du LLM choisi. Le rapport indique le modèle utilisé.
 make test
 ```
 
-Les 71 tests Python font tourner tout le pipeline sur un petit jeu de données synthétique au format StatsBomb :
+Les 96 tests Python font tourner tout le pipeline sur un petit jeu de données synthétique au format StatsBomb :
 construction de la base, contrôles qualité, entraînement, outils, graphe de l'agent (avec un faux LLM scripté),
 API, CLI, évaluation, serveur MCP et export de la démo, avec la parité des outils Python et JavaScript. Ils
 tournent en quelques secondes, sans réseau ni GPU, et c'est ce que vérifie la CI. Les 32 tests de la démo
@@ -194,12 +211,12 @@ src/football_agent/
 ├── ml/          features.py · train.py (xG, validation, MLflow, rapport)
 ├── agent/       tools.py · sql_guard.py · verifier.py · graph.py (LangGraph) · prompts.py · llm.py · cli.py
 ├── api/         main.py (FastAPI, SSE, Prometheus, interface)
-├── eval/        golden.yaml · run_eval.py
+├── eval/        golden.yaml · run_eval.py · verifier_bench.py
 ├── demo/        export.py (données de la démo navigateur)
 └── mcp_server.py
 web/             React + TypeScript (Vite)
 demo/            démo hors ligne : index.html · football-agent.js · football-agent-data.js · tests/
-tests/           71 tests, données synthétiques
+tests/           96 tests, données synthétiques
 ```
 
 ## Limites
@@ -208,13 +225,15 @@ tests/           71 tests, données synthétiques
   ne portent donc que sur leurs matchs contre Paris. L'agent le sait et le rappelle.
 - Le modèle xG n'utilise pas la hauteur du ballon ni la vitesse de l'action, que les modèles professionnels
   exploitent.
-- Le vérificateur contrôle les chiffres, pas le raisonnement : une réponse peut citer un vrai chiffre dans un
-  mauvais contexte. L'évaluation sur golden.yaml sert à mesurer ce risque.
+- Le vérificateur contrôle les chiffres, pas le raisonnement : une réponse peut attribuer à un joueur le chiffre d'un
+  autre si les deux sont dans les résultats. « Un but » et « aucun but », en lettres, ne sont pas contrôlés.
+  L'évaluation sur golden.yaml sert à mesurer ce risque.
 
 ## Données
 
-Données : [StatsBomb Open Data](https://github.com/statsbomb/open-data). Elles ne sont pas redistribuées dans ce
-dépôt : elles sont téléchargées par `make data`. Toute publication d'analyses tirées de ces données doit citer
+Données : [StatsBomb Open Data](https://github.com/statsbomb/open-data). Les fichiers bruts ne sont pas dans ce
+dépôt : ils sont téléchargés par `make data`. La démo contient en revanche un export réduit
+(`demo/football-agent-data.js` : matchs, statistiques agrégées, tirs avec leur xG). Toute publication d'analyses tirées de ces données doit citer
 StatsBomb comme source et afficher son logo, conformément à leurs conditions d'utilisation.
 
 ## Auteur

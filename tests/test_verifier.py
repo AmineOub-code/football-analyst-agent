@@ -1,3 +1,5 @@
+import pytest
+
 from football_agent.agent.verifier import extract_numbers, parse_number, verify_answer
 
 TOOL = {"summary": {"shots": 31, "goals": 8, "xg_statsbomb": 4.23, "penalties": 2}}
@@ -40,9 +42,84 @@ def test_integer_cannot_be_derived_by_division():
 
 def test_large_pools_are_not_used_for_derivation():
     big = {"values": list(range(500))}
-    r = verify_answer("0,37 xG", [big], derivable=[{"goals": 8}])
-    assert not r.ok
+    assert not verify_answer("0,37 xG", [big, {"goals": 8}]).ok
 
 
 def test_numbers_from_the_question_are_accepted():
     assert verify_answer("Oui, 12 mètres, c'est le point de penalty.", [], "Un tir à 12 mètres ?").ok
+
+
+# --- chaque nombre est comparé au champ que désigne le mot voisin
+
+MBAPPE = {
+    "player": "Kylian Mbappé",
+    "competition": "Coupe du monde 2022",
+    "rows": [
+        {
+            "competition_label": "Coupe du monde 2022",
+            "matches": 7,
+            "starts": 6,
+            "minutes": 654,
+            "goals": 8,
+            "penalty_goals": 2,
+            "assists": 2,
+            "shots": 31,
+            "xg_statsbomb": 4.23,
+        }
+    ],
+}
+
+
+@pytest.mark.parametrize("n", [0, 1, 2, 3, 6, 7, 31])
+def test_wrong_goal_count_is_flagged_even_if_the_number_exists_elsewhere(n):
+    r = verify_answer(f"Mbappé a marqué {n} buts à la Coupe du monde 2022.", [MBAPPE])
+    assert r.unsupported == [str(n)]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Mbappé a marqué 2 buts.",
+        "Mbappé en a marqué 2.",
+        "Buts : 2",
+        "Mbappé a marqué douze buts.",
+        "Oui, Mbappé a marqué 47 buts.",
+        "3 passes décisives",
+        "Mbappé a joué 6 matchs.",
+    ],
+)
+def test_false_claims_are_flagged(answer):
+    question = "Combien de buts pour Mbappé, 47 buts ?"
+    assert not verify_answer(answer, [MBAPPE], question).ok
+    assert not verify_answer("Il a marqué 2 buts.", []).ok  # aucun outil appelé
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Mbappé a marqué 8 buts, dont 2 sur penalty, en 7 matchs (654 minutes), pour 4,23 xG.",
+        "Il en a marqué 8 et a délivré deux passes décisives.",
+        "- **Buts** : 8\n- Tirs : 31\n- xG : 4,2",
+        "8 buts pour 4,2 buts attendus, soit 1,14 but par match et 25,8 % de réussite.",
+        "Non, il n'a pas marqué 47 buts, mais 8.",
+    ],
+)
+def test_true_claims_are_accepted(answer):
+    r = verify_answer(answer, [MBAPPE], "Mbappé a-t-il marqué 47 buts ?")
+    assert r.ok, r.unsupported
+
+
+def test_totals_gaps_rankings_and_scores():
+    rows = [{"player": "Kylian Mbappé", "goals": 8}, {"player": "Lionel Messi", "goals": 7}]
+    ranking = {"query": "SELECT player, goals FROM v LIMIT 10", "rows": rows, "row_count": 2}
+    ok = "Les 2 meilleurs buteurs :\n1. Mbappé : 8 buts\n2. Messi : 7 buts\nSoit 15 buts, et 1 but d'écart."
+    assert verify_answer(ok, [ranking]).ok
+    assert not verify_answer("Mbappé a marqué 10 buts.", [ranking]).ok  # 10 ne vient que du LIMIT de la requête
+    team = {"summary": {"matches": 4, "wins": 3, "losses": 1}, "matches": [{"goals_for": 3, "goals_against": 0}]}
+    assert verify_answer("3 victoires, 1 match perdu, dernier score 3-0.", [team]).ok
+    assert not verify_answer("2 victoires, dernier score 2-0.", [team]).ok
+
+
+def test_unknown_sql_alias_can_hold_any_statistic():
+    assert verify_answer("28 buts de la tête.", [{"rows": [{"n": 28}]}]).ok
+    assert not verify_answer("27 buts de la tête.", [{"rows": [{"n": 28}]}]).ok

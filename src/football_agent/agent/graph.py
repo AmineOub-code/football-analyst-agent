@@ -22,7 +22,7 @@ from langgraph.graph.message import add_messages
 
 from football_agent.agent.prompts import SYSTEM_PROMPT, VERIFY_FEEDBACK
 from football_agent.agent.tools import Toolbox
-from football_agent.agent.verifier import verify_answer
+from football_agent.agent.verifier import Verification, verify_answer
 from football_agent.config import get_settings
 
 MAX_ROWS_FOR_LLM = 25
@@ -58,6 +58,11 @@ def compact_for_llm(result: dict[str, Any]) -> str:
         else:
             out[k] = v
     return json.dumps(out, ensure_ascii=False, default=str)
+
+
+def check_answer(answer: str, results: list[dict[str, Any]], question: str) -> Verification:
+    """Compare la réponse à ce que le LLM a vu, pas aux coordonnées de tirs réservées à l'interface."""
+    return verify_answer(answer, [json.loads(compact_for_llm(r)) for r in results], question)
 
 
 def make_tools(toolbox: Toolbox) -> list[StructuredTool]:
@@ -112,9 +117,7 @@ def build_graph(toolbox: Toolbox, llm: ChatModel, max_steps: int | None = None):
     def verify(state: AgentState) -> dict[str, Any]:
         answer = state["messages"][-1].content or ""
         results = [o["result"] for o in state.get("tool_outputs", [])]
-        report = verify_answer(
-            answer, results, state["question"], derivable=[json.loads(compact_for_llm(r)) for r in results]
-        )
+        report = check_answer(answer, results, state["question"])
         update: dict[str, Any] = {
             "verification": report.as_dict(),
             "trace": [{"type": "verify", **report.as_dict()}],

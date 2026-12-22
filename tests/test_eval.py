@@ -36,3 +36,12 @@ def test_run_and_report(toolbox, built_db, tmp_path):
     report = run(graph, [item], built_db)
     assert report["summary"]["accuracy"] == 1.0 and report["summary"]["tool_selection"] == 1.0
     assert write_report(report, "fake", tmp_path).exists()
+
+
+def test_verifier_bench_rejects_wrong_goal_counts_and_keeps_true_numbers(toolbox):
+    from football_agent.eval.verifier_bench import bench
+
+    wrong_goals, altered, true_refused = bench(toolbox).values()
+    assert wrong_goals[1] and wrong_goals[0] == 0
+    assert altered[0] < altered[1] / 2  # valeurs synthétiques minuscules : beaucoup de coïncidences
+    assert true_refused[1] and true_refused[0] == 0
