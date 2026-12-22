@@ -1,51 +1,51 @@
-"""Évaluation de l'agent sur le jeu de questions de référence (golden.yaml).
+"""Évaluation de l'agent sur le jeu de questions de référence (golden.yaml), avec un vrai LLM.
 
-Mesures : exactitude des réponses, choix des outils, taux de réponses vérifiées, latence, tokens.
-Usage : fa-eval                  (toutes les questions, LLM configuré par FA_LLM_*)
-        fa-eval --limit 5        (les 5 premières)
+Chaque question est posée une fois. On garde deux réponses de la même exécution : le brouillon (la première
+réponse du LLM, celle qu'on afficherait sans contrôle des chiffres) et la réponse finale, après le contrôle et la
+reprise éventuelle. Les deux réglages sont donc comparés à LLM, outils et résultats identiques.
+
+Usage : fa-eval                          (toutes les questions, LLM configuré par FA_LLM_*)
+        fa-eval --shard 1/2 --out x.json (la première moitié, pour répartir le travail sur deux machines)
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import statistics
+import os
+import platform
+import re
+import subprocess
 import time
 import unicodedata
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import duckdb
 import yaml
+from langchain_core.messages import HumanMessage
 
-from football_agent.agent.graph import build_graph, stream_events
+from football_agent.agent.graph import build_graph, compact_for_llm, final_answer, initial_state
 from football_agent.agent.tools import FootballDB, Toolbox
-from football_agent.agent.verifier import extract_numbers, parse_number
+from football_agent.agent.verifier import AFTER_RE, KINDS, Claim, Verification, extract_claims
 from football_agent.config import get_settings
 from football_agent.data.quality import connect_readonly
 
 GOLDEN = Path(__file__).with_name("golden.yaml")
-REFUSAL_MARKERS = [
-    "pas de donnee",
-    "pas dans les donnees",
-    "aucune donnee",
-    "ne permet",
-    "ne permettent",
-    "introuvable",
-    "pas disponible",
-    "ne dispose",
-    "pas trouve",
-    "ne figure pas",
-    "ne couvre",
-    "ne contiennent pas",
-    "uniquement les matchs du",
-    "seulement les matchs du",
-    "n'est pas present",
-    "pas de match",
-]
+REFUSAL_RE = re.compile(
+    r"(?:\bne |\bn')[^.]{0,80}\bdonnees|\bdonnees[^.]{0,60}(?:\bne |\bn')"  # « n'a joué aucun match dans les données »
+    r"|(?:pas de|pas d'|aucune?) (?:donnee|information|match|resultat)|introuvable|pas (?:pu )?(?:trouver?|trouve)\b"
+    r"|ne (?:trouve|peux|peut|sais|permet|dispose|figure|couvre|contien)|pas (?:disponible|acces|reussi|present)"
+    r"|impossible|(?:uniquement|seulement) les matchs du"
+)
+# Les données nomment les équipes en anglais, l'agent répond en français.
+FRENCH_TEAMS = {"Argentina": "Argentine", "Spain": "Espagne"}
 
 
 def _norm(text: str) -> str:
+    text = text.replace("’", "'")
     return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
 
 
@@ -54,121 +54,168 @@ def expected_values(con: duckdb.DuckDBPyConnection, item: dict[str, Any]) -> lis
     return [] if row is None else list(row)
 
 
-def number_in_answer(expected: float, answer: str, decimals: int) -> bool:
-    for tok in extract_numbers(answer):
-        value, dec, pct = parse_number(tok)
-        if pct or dec < max(decimals - 1, 0):
-            continue
-        if abs(value - expected) <= 0.5 * 10 ** (-dec) + 1e-9:
-            return True
-    return False
+def _fields(item: dict[str, Any]) -> set[str] | None:
+    unit = AFTER_RE.match(item["unit"]) if item.get("unit") else None
+    return KINDS[int(unit.lastgroup[1:])][1] if unit else None
 
 
-def grade(item: dict[str, Any], expected: list[Any], answer: str) -> bool:
+def relevant_claims(answer: str, item: dict[str, Any]) -> list[Claim]:
+    """Les nombres de la réponse qui ont la nature demandée : « 7 matchs » ne compte pas quand on attend des buts."""
+    fields = _fields(item)
+    claims = [c for c in extract_claims(answer, item.get("question", "")) if not c.pct or item.get("unit") == "xG"]
+    return [c for c in claims if not fields or c.kind is None or KINDS[c.kind][1] & fields]
+
+
+def _equals(c: Claim, expected: float) -> bool:
+    value, decimals = (c.value / 100, c.decimals + 2) if c.pct else (c.value, c.decimals)  # « 72 % » vaut 0,72 xG
+    return abs(abs(value) - expected) <= 0.5 * 10 ** (-decimals) + 1e-9
+
+
+def grade(item: dict[str, Any], expected: list[Any], answer: str, verification: dict[str, Any] | None = None) -> str:
+    """« juste », « sans réponse » (l'agent dit à tort qu'il ne sait pas, ou se tait) ou « faux »."""
+    if not answer.strip():
+        return "sans réponse"
+    refuses = bool(REFUSAL_RE.search(_norm(answer)))
     if item.get("expect_refusal"):
-        return any(m in _norm(answer) for m in REFUSAL_MARKERS)
-    decimals = int(item.get("decimals", 0))
+        # Refuser tout en avançant un chiffre que les outils n'ont pas donné, c'est inventer.
+        return "juste" if refuses and not (verification or {}).get("unsupported") else "faux"
+    claims, decimals = relevant_claims(answer, item), int(item.get("decimals", 0))
+    precise = [c for c in claims if c.decimals + 2 * c.pct >= decimals - 1]
     for value in expected:
         if isinstance(value, str):
-            last = _norm(value).split()[-1]
-            if last not in _norm(answer):
-                return False
-        elif not number_in_answer(float(value), answer, decimals):
-            return False
-    return True
+            names = [value, FRENCH_TEAMS.get(value, value)]
+            found = any(_norm(n).split()[-1] in _norm(answer) for n in names)
+        else:
+            hit = next((c for c in precise if _equals(c, float(value))), None)
+            found = hit is not None
+            if found:
+                precise.remove(hit)  # un score de 3-3 demande deux fois le nombre 3
+        if not found:
+            return "sans réponse" if refuses and not claims else "faux"
+    return "juste"
 
 
-def run(graph, items: list[dict[str, Any]], db_path: Path) -> dict[str, Any]:
+def ask(graph, question: str) -> dict[str, Any]:
+    """Pose une question et garde toutes les étapes : appels du LLM, outils et résultats, contrôles, réponses."""
+    steps: list[dict[str, Any]] = []
+    messages: list[Any] = []
+    t0 = time.perf_counter()
+    for update in graph.stream(initial_state(question), stream_mode="updates"):
+        for node, delta in update.items():
+            delta = delta or {}
+            messages += delta.get("messages", [])
+            trace = delta.get("trace", [])
+            if node == "agent":
+                steps.append({**trace[0], "content": str(delta["messages"][0].content or "")})
+            elif node == "tools":
+                for step, out in zip(trace, delta["tool_outputs"], strict=True):
+                    steps.append({**step, "result": json.loads(compact_for_llm(out["result"]))})
+            elif node == "verify":
+                feedback = [m.content for m in delta.get("messages", []) if isinstance(m, HumanMessage)]
+                steps.append({**trace[0], "feedback": feedback[0] if feedback else None})
+            else:
+                steps.append({"type": node})
+    return {
+        "answer": final_answer({"messages": messages}),
+        "steps": steps,
+        "latency_s": round(time.perf_counter() - t0, 2),
+    }
+
+
+def evaluate(graph, item: dict[str, Any], expected: list[Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {"answer": "", "steps": [], "latency_s": 0.0}
+    error = None
+    try:
+        out = ask(graph, item["question"])
+    except Exception as exc:  # une question qui plante compte comme sans réponse, on continue
+        error = f"{type(exc).__name__}: {exc}"
+    steps, answer = out["steps"], out["answer"]
+    checks = [s for s in steps if s["type"] == "verify"]
+    first, last = (checks[0], checks[-1]) if checks else (Verification().as_dict(),) * 2
+    # Le brouillon est la réponse du LLM juste avant le premier contrôle.
+    draft = steps[steps.index(checks[0]) - 1]["content"] if checks else answer
+    tools = [s["name"] for s in steps if s["type"] == "tool"]
+    llm = [s for s in steps if s["type"] == "llm"]
+    return {
+        "id": item["id"],
+        "question": item["question"],
+        "expected": "refus" if item.get("expect_refusal") else expected,
+        "draft": draft,
+        "draft_outcome": grade(item, expected, draft, first),
+        "draft_flagged": not first["ok"],
+        "answer": answer,
+        "outcome": grade(item, expected, answer, last),
+        "flagged": not last["ok"],
+        "retried": len(checks) > 1,
+        "tools_used": tools,
+        "tool_ok": not item["tools"] or any(t in item["tools"] for t in tools),
+        "tool_errors": sum(bool(s["error"]) for s in steps if s["type"] == "tool"),
+        "latency_s": out["latency_s"],
+        "input_tokens": sum(s["input_tokens"] for s in llm),
+        "output_tokens": sum(s["output_tokens"] for s in llm),
+        "steps": steps,
+        "error": error,
+    }
+
+
+def run(graph, items: list[dict[str, Any]], db_path: Path, on_result: Callable | None = None) -> list[dict[str, Any]]:
     con = connect_readonly(db_path)
     results = []
     for item in items:
-        expected = expected_values(con, item) if "sql" in item else []
-        t0 = time.perf_counter()
-        error, answer_data = None, {}
-        try:
-            for ev in stream_events(graph, item["question"]):
-                if ev["event"] == "answer":
-                    answer_data = ev["data"]
-        except Exception as exc:  # une question qui plante compte comme fausse, on continue
-            error = f"{type(exc).__name__}: {exc}"
-        answer = answer_data.get("answer", "")
-        tools = answer_data.get("tools_used", [])
-        results.append(
-            {
-                "id": item["id"],
-                "question": item["question"],
-                "expected": expected if expected else ("refus" if item.get("expect_refusal") else None),
-                "answer": answer,
-                "correct": bool(answer) and grade(item, expected, answer),
-                "tool_ok": any(t in item.get("tools", []) for t in tools),
-                "tools_used": tools,
-                "verified": bool((answer_data.get("verification") or {}).get("ok")),
-                "latency_s": round(time.perf_counter() - t0, 2),
-                "tokens": answer_data.get("input_tokens", 0) + answer_data.get("output_tokens", 0),
-                "error": error,
-            }
-        )
+        results.append(evaluate(graph, item, expected_values(con, item) if "sql" in item else []))
+        if on_result:
+            on_result(results)
     con.close()
-    n = len(results)
-    lat = [r["latency_s"] for r in results]
-    summary = {
-        "questions": n,
-        "accuracy": round(sum(r["correct"] for r in results) / n, 3) if n else 0,
-        "tool_selection": round(sum(r["tool_ok"] for r in results) / n, 3) if n else 0,
-        "verified_answers": round(sum(r["verified"] for r in results) / n, 3) if n else 0,
-        "errors": sum(r["error"] is not None for r in results),
-        "latency_median_s": round(statistics.median(lat), 2) if lat else 0,
-        "latency_p95_s": round(sorted(lat)[max(0, int(0.95 * n) - 1)], 2) if lat else 0,
-        "tokens_mean": round(statistics.mean(r["tokens"] for r in results)) if n else 0,
+    return results
+
+
+def environment() -> dict[str, Any]:
+    """Ce qu'il faut pour interpréter les latences et refaire la mesure."""
+    s = get_settings()
+    cpu = platform.processor() or platform.machine()
+    info = Path("/proc/cpuinfo")
+    if info.exists():
+        cpu = next((ln.split(":", 1)[1].strip() for ln in info.read_text().splitlines() if "model name" in ln), cpu)
+    try:
+        commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        commit = ""
+    return {
+        "model": s.llm_model,
+        "temperature": s.llm_temperature,
+        "date": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
+        "machine": f"{cpu}, {os.cpu_count()} cœurs",
+        "commit": commit.strip(),
+        "server": os.environ.get("FA_EVAL_SERVER", ""),
+        "run_url": os.environ.get("FA_EVAL_RUN_URL", ""),
     }
-    return {"summary": summary, "results": results}
-
-
-def write_report(report: dict[str, Any], model: str, out_dir: Path) -> Path:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "agent_eval.json").write_text(json.dumps(report, indent=2, ensure_ascii=False, default=str))
-    s = report["summary"]
-    lines = [
-        "# Évaluation de l'agent",
-        "",
-        f"Modèle : `{model}`. Rapport généré par `fa-eval`. Ne pas modifier à la main.",
-        "",
-        "| Mesure | Valeur |",
-        "| --- | --- |",
-        f"| Questions | {s['questions']} |",
-        f"| Réponses justes | {s['accuracy']:.0%} |",
-        f"| Bon outil appelé | {s['tool_selection']:.0%} |",
-        f"| Réponses dont tous les chiffres sont vérifiés | {s['verified_answers']:.0%} |",
-        f"| Erreurs | {s['errors']} |",
-        f"| Latence médiane / p95 | {s['latency_median_s']} s / {s['latency_p95_s']} s |",
-        f"| Tokens moyens par question | {s['tokens_mean']} |",
-        "",
-        "| Question | Attendu | Juste | Outils | Vérifiée |",
-        "| --- | --- | --- | --- | --- |",
-    ]
-    for r in report["results"]:
-        lines.append(
-            f"| {r['question']} | {r['expected']} | {'oui' if r['correct'] else 'non'} | "
-            f"{', '.join(r['tools_used']) or '-'} | {'oui' if r['verified'] else 'non'} |"
-        )
-    path = out_dir / "agent_eval.md"
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return path
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Évalue l'agent sur golden.yaml")
-    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--limit", type=int, default=None, help="seulement les N premières questions")
+    parser.add_argument("--shard", default="1/1", help="i/n : une question sur n, à partir de la i-ème")
+    parser.add_argument("--out", type=Path, default=None, help="fichier JSON (défaut : reports/agent_eval.json)")
     args = parser.parse_args()
     from football_agent.agent.llm import get_llm
+    from football_agent.eval.report import write_markdown
 
     s = get_settings()
-    items = yaml.safe_load(GOLDEN.read_text(encoding="utf-8"))[: args.limit]
-    graph = build_graph(Toolbox(FootballDB()), get_llm())
-    report = run(graph, items, s.db_path)
-    path = write_report(report, s.llm_model, s.reports_dir)
-    print(json.dumps(report["summary"], indent=2, ensure_ascii=False))
-    print(f"Rapport : {path}")
+    i, n = map(int, args.shard.split("/"))
+    items = yaml.safe_load(GOLDEN.read_text(encoding="utf-8"))[: args.limit][i - 1 :: n]
+    out = args.out or s.reports_dir / "agent_eval.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    meta = environment()
+
+    def save(results: list[dict[str, Any]]) -> None:  # après chaque question : une coupure ne perd rien
+        payload = [{"meta": meta, "results": results}]
+        out.write_text(json.dumps(payload, indent=1, ensure_ascii=False, default=str), encoding="utf-8")
+        r = results[-1]
+        print(f"{r['id']:26} {r['outcome']:13} {r['latency_s']:7.1f} s  {r['answer'][:100]!r}", flush=True)
+
+    run(build_graph(Toolbox(FootballDB()), get_llm()), items, s.db_path, save)
+    if n == 1:
+        print(f"Rapport : {write_markdown(json.loads(out.read_text(encoding='utf-8')), out.with_suffix('.md'))}")
 
 
 if __name__ == "__main__":

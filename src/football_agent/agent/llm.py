@@ -22,6 +22,6 @@ def get_llm(settings: Settings | None = None) -> ChatOpenAI:
         base_url=s.llm_base_url,
         api_key=s.llm_api_key,
         temperature=s.llm_temperature,
-        timeout=120,
+        timeout=s.llm_timeout_s,
         max_retries=2,
     )

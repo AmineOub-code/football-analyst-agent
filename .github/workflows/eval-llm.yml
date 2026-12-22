@@ -1,0 +1,122 @@
+name: Évaluation avec un vrai LLM
+
+# Pose les 40 questions de golden.yaml à l'agent, avec un modèle ouvert servi par Ollama sur la machine GitHub
+# (4 cœurs, 16 Go, sans carte graphique). À la main : onglet Actions. Sur une branche v* : un commit dont le
+# message contient [eval-llm].
+on:
+  workflow_dispatch:
+  push:
+    branches: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-llm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  base:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[eval-llm]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: base
+        with:
+          path: |
+            data/football.duckdb
+            models
+          key: base-${{ hashFiles('src/football_agent/data/*.py', 'src/football_agent/ml/*.py', 'src/football_agent/config.py') }}
+      - if: steps.base.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - if: steps.base.outputs.cache-hit != 'true'
+        run: |
+          pip install -q -e ".[ml]"
+          make all
+
+  eval:
+    needs: base
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ["qwen2.5:3b-instruct", "qwen2.5:7b-instruct"]
+        shard: [1, 2]
+    env:
+      FA_LLM_MODEL: ${{ matrix.model }}
+      FA_LLM_TIMEOUT_S: "900"
+      FA_EVAL_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      OLLAMA_MODELS: ${{ github.workspace }}/.ollama-models
+      # Par défaut, Ollama coupe sans prévenir un contexte trop long : outils et règles disparaîtraient du prompt.
+      OLLAMA_CONTEXT_LENGTH: "16384"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_KEEP_ALIVE: "-1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -q -e .
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/football.duckdb
+            models
+          key: base-${{ hashFiles('src/football_agent/data/*.py', 'src/football_agent/ml/*.py', 'src/football_agent/config.py') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache@v4
+        with:
+          path: .ollama-models
+          key: ollama-${{ matrix.model }}
+      - name: Démarrer Ollama et charger le modèle
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama || true
+          nohup ollama serve > ollama.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:11434/api/version && break; sleep 1; done
+          ollama pull "$FA_LLM_MODEL" 2>&1 | tail -n 1
+          ollama list
+          echo "FA_EVAL_SERVER=Ollama $(curl -sf localhost:11434/api/version | jq -r .version), $(curl -sf localhost:11434/api/show -d "{\"model\":\"$FA_LLM_MODEL\"}" | jq -r .details.quantization_level)" >> "$GITHUB_ENV"
+      - name: Évaluer
+        timeout-minutes: 50
+        run: fa-eval --shard ${{ matrix.shard }}/2 --out "resultats/${FA_LLM_MODEL//:/-}-${{ matrix.shard }}.json"
+      - if: always()
+        run: grep -iE "truncat|error" ollama.log | tail -n 20 || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultats-${{ matrix.model == 'qwen2.5:3b-instruct' && '3b' || '7b' }}-${{ matrix.shard }}
+          path: resultats/
+
+  rapport:
+    needs: eval
+    if: always() && needs.eval.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -q -e .
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: resultats-*
+          path: resultats
+          merge-multiple: true
+      - run: |
+          python -m football_agent.eval.report resultats/*.json
+          cat reports/agent_eval.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rapport
+          path: |
+            reports/agent_eval.*
+            demo/football-replay-data.js

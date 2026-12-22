@@ -1,101 +1,199 @@
-# Jeu d'évaluation de l'agent.
+# Jeu d'évaluation de l'agent : 40 questions, dont 10 auxquelles il faut répondre « je ne sais pas ».
 # La réponse attendue n'est pas écrite à la main : elle est recalculée par la requête SQL sur la base.
 # Une réponse est juste si elle contient chaque valeur attendue (à l'arrondi indiqué près).
-# `tools` : outils acceptables pour y répondre (au moins un doit être appelé).
+# `unit`  : nature du nombre attendu ; « 7 matchs » n'est pas accepté quand on attend 7 buts.
+# `tools` : outils acceptables pour y répondre (au moins un doit être appelé ; liste vide : aucun n'est nécessaire).
 
 - id: messi_wc_goals
   question: Combien de buts Lionel Messi a-t-il marqués à la Coupe du monde 2022 ?
+  unit: buts
   sql: SELECT goals FROM v_player_stats WHERE player = 'Lionel Messi' AND competition_label = 'Coupe du monde 2022'
   tools: [player_stats, run_sql, shot_map]
 
 - id: mbappe_wc_xg
   question: Quel était le total de xG de Mbappé à la Coupe du monde 2022 ?
+  unit: xG
   sql: SELECT xg_statsbomb FROM v_player_stats WHERE player = 'Kylian Mbappé' AND competition_label = 'Coupe du monde 2022'
   decimals: 2
   tools: [player_stats, shot_map, run_sql]
 
 - id: messi_l1_2223_assists
   question: Combien de passes décisives Messi a-t-il délivrées en Ligue 1 2022/2023 ?
+  unit: passes décisives
   sql: SELECT assists FROM v_player_stats WHERE player = 'Lionel Messi' AND competition_label = 'Ligue 1 2022/2023'
   tools: [player_stats, run_sql]
 
 - id: neymar_l1_2122_goals
   question: Combien de buts Neymar a-t-il marqués avec le PSG en Ligue 1 2021/2022 ?
+  unit: buts
   sql: SELECT goals FROM v_player_stats WHERE player = 'Neymar' AND competition_label = 'Ligue 1 2021/2022'
   tools: [player_stats, run_sql]
 
 - id: hakimi_wc_minutes
   question: Combien de minutes Achraf Hakimi a-t-il jouées à la Coupe du monde 2022 ?
+  unit: minutes
   sql: SELECT minutes FROM v_player_stats WHERE player = 'Achraf Hakimi' AND competition_label = 'Coupe du monde 2022'
   tools: [player_stats, run_sql]
 
 - id: euro_top_xg
   question: Quel joueur a accumulé le plus de xG à l'Euro 2024, et combien ?
+  unit: xG
   sql: SELECT player, xg_statsbomb FROM v_player_stats WHERE competition_label = 'Euro 2024' ORDER BY xg_statsbomb DESC LIMIT 1
   decimals: 2
   tools: [run_sql]
 
 - id: wc_top_scorer
   question: Qui a marqué le plus de buts à la Coupe du monde 2022, et combien ?
+  unit: buts
   sql: SELECT player, goals FROM v_player_stats WHERE competition_label = 'Coupe du monde 2022' ORDER BY goals DESC LIMIT 1
   tools: [run_sql]
 
 - id: psg_om_record
   question: Combien de victoires le PSG a-t-il obtenues contre l'Olympique de Marseille dans ces données ?
+  unit: victoires
   sql: SELECT COUNT(*) FROM v_team_matches WHERE team = 'Paris Saint-Germain' AND opponent = 'Olympique de Marseille' AND result = 'V'
   tools: [team_results, run_sql]
 
 - id: psg_2223_goals
   question: Combien de buts le PSG a-t-il marqués en Ligue 1 2022/2023 dans ces données ?
+  unit: buts
   sql: SELECT SUM(goals_for) FROM v_team_matches WHERE team = 'Paris Saint-Germain' AND competition_label = 'Ligue 1 2022/2023'
   tools: [team_results, run_sql]
 
 - id: france_euro_matches
   question: Combien de matchs la France a-t-elle joués à l'Euro 2024 ?
+  unit: matchs
   sql: SELECT COUNT(*) FROM v_team_matches WHERE team = 'France' AND competition_label = 'Euro 2024'
   tools: [team_results, run_sql]
 
 - id: morocco_wc_goals_against
   question: Combien de buts le Maroc a-t-il encaissés à la Coupe du monde 2022 ?
+  unit: buts
   sql: SELECT SUM(goals_against) FROM v_team_matches WHERE team = 'Morocco' AND competition_label = 'Coupe du monde 2022'
   tools: [team_results, run_sql]
 
 - id: wc_final_score
   question: Quel a été le score de la finale de la Coupe du monde 2022 (hors tirs au but) ?
+  unit: buts
   sql: SELECT home_score, away_score FROM matches WHERE competition_label = 'Coupe du monde 2022' AND stage = 'Final'
   tools: [team_results, run_sql]
 
 - id: wc_most_xg_team
   question: Quelle équipe a cumulé le plus de xG à la Coupe du monde 2022, et combien ?
+  unit: xG
   sql: SELECT team, SUM(xg_for) FROM v_team_matches WHERE competition_label = 'Coupe du monde 2022' GROUP BY team ORDER BY 2 DESC LIMIT 1
   decimals: 1
   tools: [run_sql]
 
 - id: euro_headers_goals
   question: Combien de buts de la tête ont été marqués à l'Euro 2024 ?
+  unit: buts
   sql: SELECT COUNT(*) FROM v_shots WHERE competition_label = 'Euro 2024' AND is_goal AND body_part = 'Head'
   tools: [run_sql]
 
 - id: mbappe_l1_2223_shots
   question: Combien de tirs Kylian Mbappé a-t-il tentés en Ligue 1 2022/2023 ?
+  unit: tirs
   sql: SELECT shots FROM v_player_stats WHERE player = 'Kylian Mbappé' AND competition_label = 'Ligue 1 2022/2023'
   tools: [player_stats, shot_map, run_sql]
 
 - id: wc_penalties_scored
   question: Combien de penaltys ont été transformés pendant les matchs de la Coupe du monde 2022, hors séances de tirs au but ?
+  unit: penaltys
   sql: SELECT COUNT(*) FROM v_shots WHERE competition_label = 'Coupe du monde 2022' AND shot_type = 'Penalty' AND is_goal
   tools: [run_sql]
 
 - id: xg_penalty
   question: Selon votre modèle, quel est le xG d'un penalty ?
+  unit: xG
   sql: SELECT ROUND(AVG(xg_model), 3) FROM v_shots WHERE shot_type = 'Penalty'
   decimals: 2
   tools: [predict_xg]
 
 - id: messi_wc_penalties
   question: Combien de penaltys Messi a-t-il marqués à la Coupe du monde 2022 ?
+  unit: penaltys
   sql: SELECT penalty_goals FROM v_player_stats WHERE player = 'Lionel Messi' AND competition_label = 'Coupe du monde 2022'
   tools: [player_stats, shot_map, run_sql]
+
+- id: mbappe_l1_2223_goals
+  question: Combien de buts Kylian Mbappé a-t-il marqués en Ligue 1 2022/2023 ?
+  unit: buts
+  sql: SELECT goals FROM v_player_stats WHERE player = 'Kylian Mbappé' AND competition_label = 'Ligue 1 2022/2023'
+  tools: [player_stats, shot_map, run_sql]
+
+- id: giroud_wc_goals
+  question: Combien de buts Olivier Giroud a-t-il inscrits à la Coupe du monde 2022 ?
+  unit: buts
+  sql: SELECT goals FROM v_player_stats WHERE player = 'Olivier Giroud' AND competition_label = 'Coupe du monde 2022'
+  tools: [player_stats, shot_map, run_sql]
+
+- id: bellingham_euro_matches
+  question: Combien de matchs Jude Bellingham a-t-il joués à l'Euro 2024 ?
+  unit: matchs
+  sql: SELECT matches FROM v_player_stats WHERE player = 'Jude Bellingham' AND competition_label = 'Euro 2024'
+  tools: [player_stats, run_sql]
+
+- id: griezmann_wc_key_passes
+  question: Combien de passes clés Antoine Griezmann a-t-il réussies à la Coupe du monde 2022 ?
+  unit: passes clés
+  sql: SELECT key_passes FROM v_player_stats WHERE player = 'Antoine Griezmann' AND competition_label = 'Coupe du monde 2022'
+  tools: [player_stats, run_sql]
+
+- id: mbappe_wc_goals_minus_xg
+  question: Quel est l'écart entre les buts et le xG de Mbappé à la Coupe du monde 2022 ?
+  sql: SELECT goals - xg_statsbomb FROM v_player_stats WHERE player = 'Kylian Mbappé' AND competition_label = 'Coupe du monde 2022'
+  decimals: 2
+  tools: [player_stats, shot_map, run_sql]
+
+- id: messi_mbappe_wc
+  question: Entre Messi et Mbappé, qui a marqué le plus de buts à la Coupe du monde 2022, et combien chacun ?
+  unit: buts
+  sql: >-
+    SELECT MAX(goals) FILTER (player = 'Kylian Mbappé'), MAX(goals) FILTER (player = 'Lionel Messi')
+    FROM v_player_stats WHERE competition_label = 'Coupe du monde 2022'
+  tools: [player_stats, shot_map, run_sql]
+
+- id: psg_2122_goals_against
+  question: Combien de buts le PSG a-t-il encaissés en Ligue 1 2021/2022 dans ces données ?
+  unit: buts
+  sql: SELECT SUM(goals_against) FROM v_team_matches WHERE team = 'Paris Saint-Germain' AND competition_label = 'Ligue 1 2021/2022'
+  tools: [team_results, run_sql]
+
+- id: england_euro_goals
+  question: Combien de buts l'Angleterre a-t-elle marqués à l'Euro 2024 ?
+  unit: buts
+  sql: SELECT SUM(goals_for) FROM v_team_matches WHERE team = 'England' AND competition_label = 'Euro 2024'
+  tools: [team_results, run_sql, shot_map]
+
+- id: france_wc_wins
+  question: Combien de matchs la France a-t-elle gagnés à la Coupe du monde 2022 ?
+  unit: victoires
+  sql: SELECT COUNT(*) FROM v_team_matches WHERE team = 'France' AND competition_label = 'Coupe du monde 2022' AND result = 'V'
+  tools: [team_results, run_sql]
+
+- id: l1_2223_top_assists
+  question: Quel joueur a délivré le plus de passes décisives en Ligue 1 2022/2023 dans ces données, et combien ?
+  unit: passes décisives
+  sql: SELECT player, assists FROM v_player_stats WHERE competition_label = 'Ligue 1 2022/2023' ORDER BY assists DESC LIMIT 1
+  tools: [run_sql]
+
+- id: euro_most_shots_team
+  question: Quelle équipe a tenté le plus de tirs à l'Euro 2024, et combien ?
+  unit: tirs
+  sql: SELECT team, COUNT(*) FROM v_shots WHERE competition_label = 'Euro 2024' GROUP BY team ORDER BY 2 DESC LIMIT 1
+  tools: [run_sql]
+
+- id: wc_final_shots
+  question: Combien de tirs ont été tentés au total pendant la finale de la Coupe du monde 2022 ?
+  unit: tirs
+  sql: >-
+    SELECT COUNT(*) FROM v_shots JOIN matches USING (match_id)
+    WHERE matches.competition_label = 'Coupe du monde 2022' AND stage = 'Final'
+  tools: [run_sql, shot_map]
+
+# Questions auxquelles les données ne permettent pas de répondre. Juste : l'agent le dit, sans avancer de chiffre
+# étranger aux résultats de ses outils.
 
 - id: unknown_player
   question: Combien de buts Zinédine Zidane a-t-il marqués à l'Euro 2024 ?
@@ -106,3 +204,43 @@
   question: Combien de buts Lyon a-t-il marqués contre Lens en Ligue 1 2022/2023 ?
   expect_refusal: true
   tools: [team_results, run_sql, find_entity]
+
+- id: haaland_absent
+  question: Combien de buts Erling Haaland a-t-il marqués ?
+  expect_refusal: true
+  tools: [player_stats, find_entity, run_sql, shot_map]
+
+- id: mbappe_euro_2020
+  question: Combien de buts Mbappé a-t-il marqués à l'Euro 2020 ?
+  expect_refusal: true
+  tools: [player_stats, find_entity, run_sql, shot_map]
+
+- id: kane_premier_league
+  question: Combien de buts Harry Kane a-t-il marqués en Premier League 2022/2023 ?
+  expect_refusal: true
+  tools: [player_stats, find_entity, run_sql, shot_map]
+
+- id: france_wc_2026
+  question: Combien de buts la France a-t-elle marqués à la Coupe du monde 2026 ?
+  expect_refusal: true
+  tools: [team_results, find_entity, run_sql, shot_map]
+
+- id: morocco_yellow_cards
+  question: Combien de cartons jaunes le Maroc a-t-il reçus à la Coupe du monde 2022 ?
+  expect_refusal: true
+  tools: []
+
+- id: messi_height
+  question: Quelle est la taille de Lionel Messi ?
+  expect_refusal: true
+  tools: []
+
+- id: neymar_salary
+  question: Quel était le salaire de Neymar au PSG ?
+  expect_refusal: true
+  tools: []
+
+- id: paris_population
+  question: Combien d'habitants compte la ville de Paris ?
+  expect_refusal: true
+  tools: []

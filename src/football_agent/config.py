@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     llm_api_key: str = "ollama"
     llm_model: str = "qwen2.5:7b-instruct"
     llm_temperature: float = 0.0
+    llm_timeout_s: float = 120.0  # à augmenter pour un modèle local sur processeur
     agent_max_steps: int = 8
     sql_row_limit: int = 200
     sql_timeout_s: float = 5.0
