@@ -43,7 +43,7 @@ Toutes les réponses : [reports/agent_eval.md](reports/agent_eval.md). Le détai
 
 ![Démo : rejeu d'une exécution réelle](docs/demo.png)
 
-**Voir sans rien installer** : la [démo](#démo--rejeu-dexécutions-réelles) rejoue ces exécutions étape par étape,
+**Voir sans rien installer** : la [démo en ligne](https://ao-qbykf8letw.vercel.app/#fa-replay) ([explications](#démo--rejeu-dexécutions-réelles)) rejoue ces exécutions étape par étape,
 échecs compris. C'est un rejeu : elle ne contient pas de modèle et ne répond pas à de nouvelles questions.
 
 **Données** : 173 matchs StatsBomb Open Data, soit 653 817 événements et 4 366 tirs : les matchs du PSG en
